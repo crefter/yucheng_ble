@@ -2,6 +2,9 @@ import 'package:yucheng_ble/src/yucheng_ble.g.dart';
 
 import 'yucheng_ble_platform_interface.dart';
 
+export 'src/yucheng_ble.g.dart'
+    show YuchengSleepHistory, YuchengHealthSportHistory;
+
 class YuchengBle {
   const YuchengBle();
 
@@ -23,11 +26,18 @@ class YuchengBle {
   Future<List<YuchengSleepData>> getSleepData({
     DateTime? startTime,
     DateTime? endTime,
-  }) =>
-      YuchengBlePlatform.instance.getSleepData(
-        startTimestamp: startTime?.millisecondsSinceEpoch,
-        endTimestamp: endTime?.millisecondsSinceEpoch,
-      );
+  }) => YuchengBlePlatform.instance.getSleepData(
+    startTimestamp: startTime?.millisecondsSinceEpoch,
+    endTimestamp: endTime?.millisecondsSinceEpoch,
+  );
+
+  Future<YuchengSleepHistory> getSleepHistory({
+    DateTime? startTime,
+    DateTime? endTime,
+  }) => YuchengBlePlatform.instance.getSleepHistory(
+    startTimestamp: startTime?.millisecondsSinceEpoch,
+    endTimestamp: endTime?.millisecondsSinceEpoch,
+  );
 
   /// If startTime == null:
   /// start time = now - 7 days
@@ -36,20 +46,24 @@ class YuchengBle {
   Future<YuchengHealthSportData> getHealthSportData({
     DateTime? startTime,
     DateTime? endTime,
-  }) =>
-      YuchengBlePlatform.instance.getHealthSportData(
-        startTimestamp: startTime?.millisecondsSinceEpoch,
-        endTimestamp: endTime?.millisecondsSinceEpoch,
-      );
+  }) => YuchengBlePlatform.instance.getHealthSportData(
+    startTimestamp: startTime?.millisecondsSinceEpoch,
+    endTimestamp: endTime?.millisecondsSinceEpoch,
+  );
+
+  Future<YuchengHealthSportHistory> getHealthSportHistory({
+    DateTime? startTime,
+    DateTime? endTime,
+  }) => YuchengBlePlatform.instance.getHealthSportHistory(
+    startTimestamp: startTime?.millisecondsSinceEpoch,
+    endTimestamp: endTime?.millisecondsSinceEpoch,
+  );
 
   /// If startTime == null:
   /// start time = now - 7 days
   /// If endTime == null:
   /// end time = next day
-  Future<YuchengAllData> getAllData({
-    DateTime? startTime,
-    DateTime? endTime,
-  }) =>
+  Future<YuchengAllData> getAllData({DateTime? startTime, DateTime? endTime}) =>
       YuchengBlePlatform.instance.getSleepHealthData(
         startTimestamp: startTime?.millisecondsSinceEpoch,
         endTimestamp: endTime?.millisecondsSinceEpoch,
@@ -78,17 +92,22 @@ class YuchengBle {
 
   Future<bool> reconnect(String? uuid, [int? reconnectTimeInSeconds]) =>
       uuid == null
-          ? Future.value(false)
-          : YuchengBlePlatform.instance.reconnect(uuid, reconnectTimeInSeconds);
+      ? Future.value(false)
+      : YuchengBlePlatform.instance.reconnect(uuid, reconnectTimeInSeconds);
 
   Future<YuchengDeviceSettings?> getDeviceSettings() =>
       YuchengBlePlatform.instance.getDeviceSettings();
 
-  Future<bool> deleteSleepData() =>
-      YuchengBlePlatform.instance.deleteSleepData();
+  /// Передавать идентификатор только после подтверждения отправки этого чтения.
+  Future<bool> deleteSleepData({String? cleanupReceipt}) => YuchengBlePlatform
+      .instance
+      .deleteSleepData(cleanupReceipt: cleanupReceipt);
 
-  Future<bool> deleteHealthSportData() =>
-      YuchengBlePlatform.instance.deleteHealthSportData();
+  /// Передавать идентификатор только после подтверждения отправки этого чтения.
+  Future<bool> deleteHealthSportData({String? cleanupReceipt}) =>
+      YuchengBlePlatform.instance.deleteHealthSportData(
+        cleanupReceipt: cleanupReceipt,
+      );
 
   Future<bool> deleteAllData() => YuchengBlePlatform.instance.deleteAllData();
 

@@ -25,7 +25,6 @@ class YuchengCancelableStore {
                 },
                 receiveValue: { value in
                     receiveValue(value)
-                    print(value)
                 }
             )
     }

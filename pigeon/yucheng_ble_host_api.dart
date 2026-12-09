@@ -8,7 +8,7 @@ import 'package:pigeon/pigeon.dart';
   dartOptions: DartOptions(),
   kotlinOut:
       'android/src/main/kotlin/com/crefter/yuchengplugin/yucheng_ble/YuchengBleApi.g.kt',
-  kotlinOptions: KotlinOptions(),
+  kotlinOptions: KotlinOptions(package: 'com.crefter.yuchengplugin.yucheng_ble'),
   swiftOut: 'ios/Classes/YuchengBleApi.g.swift',
   swiftOptions: SwiftOptions(),
   dartPackageName: 'yucheng_ble',
@@ -429,6 +429,12 @@ abstract class YuchengHostApi {
     int? endTimestamp,
   });
 
+  @async
+  YuchengSleepHistory getSleepHistory({
+    int? startTimestamp,
+    int? endTimestamp,
+  });
+
   /// Возвращает текущий подключенный девайс
   @async
   YuchengDevice? getCurrentConnectedDevice();
@@ -436,6 +442,12 @@ abstract class YuchengHostApi {
   /// Возвращает данные о здоровье
   @async
   YuchengHealthSportData getHealthSportData({
+    int? startTimestamp,
+    int? endTimestamp,
+  });
+
+  @async
+  YuchengHealthSportHistory getHealthSportHistory({
     int? startTimestamp,
     int? endTimestamp,
   });
@@ -453,11 +465,11 @@ abstract class YuchengHostApi {
 
   /// Удаляет данные о сне
   @async
-  bool deleteSleepData();
+  bool deleteSleepData(String? cleanupReceipt);
 
   /// Удаляет данные о здоровье
   @async
-  bool deleteHealthSportData();
+  bool deleteHealthSportData(String? cleanupReceipt);
 
   /// Удаляет данные о сне и здоровье
   @async
@@ -543,4 +555,18 @@ abstract class YuchengStreamApi {
 
   /// Стрим данных об обновлении
   YuchengUpdateEvent updateData();
+}
+
+class YuchengSleepHistory {
+  final List<YuchengSleepData> data;
+  final String? cleanupReceipt;
+
+  const YuchengSleepHistory({required this.data, this.cleanupReceipt});
+}
+
+class YuchengHealthSportHistory {
+  final YuchengHealthSportData data;
+  final String? cleanupReceipt;
+
+  const YuchengHealthSportHistory({required this.data, this.cleanupReceipt});
 }

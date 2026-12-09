@@ -47,11 +47,35 @@ abstract class YuchengBlePlatform extends PlatformInterface {
     throw UnimplementedError('getSleepData has not been implemented.');
   }
 
+  Future<YuchengSleepHistory> getSleepHistory({
+    int? startTimestamp,
+    int? endTimestamp,
+  }) async {
+    return YuchengSleepHistory(
+      data: await getSleepData(
+        startTimestamp: startTimestamp,
+        endTimestamp: endTimestamp,
+      ),
+    );
+  }
+
   Future<YuchengHealthSportData> getHealthSportData({
     int? startTimestamp,
     int? endTimestamp,
   }) {
     throw UnimplementedError('getHealthData has not been implemented.');
+  }
+
+  Future<YuchengHealthSportHistory> getHealthSportHistory({
+    int? startTimestamp,
+    int? endTimestamp,
+  }) async {
+    return YuchengHealthSportHistory(
+      data: await getHealthSportData(
+        startTimestamp: startTimestamp,
+        endTimestamp: endTimestamp,
+      ),
+    );
   }
 
   Future<YuchengAllData> getSleepHealthData({
@@ -63,7 +87,8 @@ abstract class YuchengBlePlatform extends PlatformInterface {
 
   Future<YuchengDevice?> getCurrentConnectedDevice() {
     throw UnimplementedError(
-        'getCurrentConnectedDevice has not been implemented.');
+      'getCurrentConnectedDevice has not been implemented.',
+    );
   }
 
   Stream<YuchengDeviceEvent> devicesStream() {
@@ -98,11 +123,11 @@ abstract class YuchengBlePlatform extends PlatformInterface {
     throw UnimplementedError('getDeviceSettings has not been implemented.');
   }
 
-  Future<bool> deleteSleepData() {
+  Future<bool> deleteSleepData({String? cleanupReceipt}) {
     throw UnimplementedError('deleteSleepData has not been implemented.');
   }
 
-  Future<bool> deleteHealthSportData() {
+  Future<bool> deleteHealthSportData({String? cleanupReceipt}) {
     throw UnimplementedError('deleteHealthData has not been implemented.');
   }
 
@@ -120,22 +145,26 @@ abstract class YuchengBlePlatform extends PlatformInterface {
 
   Future<int?> getHealthMonitorInterval() {
     throw UnimplementedError(
-        'getHealthMonitorInterval has not been implemented.');
+      'getHealthMonitorInterval has not been implemented.',
+    );
   }
 
   Future<bool> setHealthMonitorInterval(int interval) {
     throw UnimplementedError(
-        'setHealthMonitorInterval has not been implemented.');
+      'setHealthMonitorInterval has not been implemented.',
+    );
   }
 
   Future<YuchengHealthSportData> getRealTimeHealthRecord() {
     throw UnimplementedError(
-        'getRealTimeHealthRecord has not been implemented.');
+      'getRealTimeHealthRecord has not been implemented.',
+    );
   }
 
   Future<int?> startMeasurementBloodOxygen() {
     throw UnimplementedError(
-        'startMeasurementBloodOxygen has not been implemented.');
+      'startMeasurementBloodOxygen has not been implemented.',
+    );
   }
 
   Future<int?> startMeasurementHeart() {
@@ -144,42 +173,50 @@ abstract class YuchengBlePlatform extends PlatformInterface {
 
   Future<RealTimeBloodPressure?> startMeasurementBloodPressure() {
     throw UnimplementedError(
-        'startMeasurementBloodPressure has not been implemented.');
+      'startMeasurementBloodPressure has not been implemented.',
+    );
   }
 
   Future<bool> stopMeasurementBloodOxygen() {
     throw UnimplementedError(
-        'stopMeasurementBloodOxygen has not been implemented.');
+      'stopMeasurementBloodOxygen has not been implemented.',
+    );
   }
 
   Future<bool> stopMeasurementBloodPressure() {
     throw UnimplementedError(
-        'stopMeasurementBloodOxygen has not been implemented.');
+      'stopMeasurementBloodOxygen has not been implemented.',
+    );
   }
 
   Future<bool> stopMeasurementHeart() {
     throw UnimplementedError(
-        'stopMeasurementBloodOxygen has not been implemented.');
+      'stopMeasurementBloodOxygen has not been implemented.',
+    );
   }
 
   Future<bool> calibrateBloodPressure(int sbp, int dbp) {
     throw UnimplementedError(
-        'calibrateBloodPressure has not been implemented.');
+      'calibrateBloodPressure has not been implemented.',
+    );
   }
 
   Future<bool> turnOnBackgroundService(int delayInMinutes) {
     throw UnimplementedError(
-        'turnOnBackgroundService has not been implemented.');
+      'turnOnBackgroundService has not been implemented.',
+    );
   }
 
   Future<bool> turnOffBackgroundService() {
     throw UnimplementedError(
-        'turnOffBackgroundService has not been implemented.');
+      'turnOffBackgroundService has not been implemented.',
+    );
   }
 
   Future<bool> canLaunchBackgroundService() {
     throw UnimplementedError(
-        'canLaunchBackgroundService has not been implemented.');
+      'canLaunchBackgroundService has not been implemented.',
+    );
   }
 
   Future<void> setFlavor(String flavorName) {

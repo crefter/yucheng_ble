@@ -1,35 +1,89 @@
 import Foundation
+import CoreBluetooth
+import YCProductSDK
 
-/// The delete API has no read/ack token. After an incomplete read, an old ack
-/// cannot safely clear history even if a later read succeeds. Keep this latch
-/// for the process lifetime; explicit factory reset/deleteAllData is separate.
 final class HistoryReadSafety {
     static let sleep = HistoryReadSafety()
     static let health = HistoryReadSafety()
-    private let lock = NSLock()
-    private var active = 0
-    private var blocked = false
-    private var deleting = false
 
-    func begin() -> Bool {
+    struct Read {
+        let id = UUID()
+        let peripheral: CBPeripheral?
+    }
+
+    struct Deletion {
+        let read: Read
+        let types: [YCDeleteHealthDataType]
+    }
+
+    private let lock = NSRecursiveLock()
+    private var readers = Set<UUID>()
+    private var eligible: UUID?
+    private var receipt: Deletion?
+    private var deleting: UUID?
+
+    static func invalidateAll() {
+        for category in [sleep, health] {
+            category.lock.withLock {
+                category.eligible = nil
+                category.receipt = nil
+            }
+        }
+    }
+
+    func beginRead() -> Read? {
         lock.withLock {
-            guard !deleting else { blocked = true; return false }
-            active += 1
+            eligible = nil
+            receipt = nil
+            guard deleting == nil else { return nil }
+            let read = Read(peripheral: YCProduct.shared.currentPeripheral)
+            if readers.isEmpty, read.peripheral?.state == .connected { eligible = read.id }
+            readers.insert(read.id)
+            return read
+        }
+    }
+
+    @discardableResult
+    func finishRead(_ read: Read, types: [YCDeleteHealthDataType] = []) -> String? {
+        lock.withLock {
+            guard readers.remove(read.id) != nil, eligible == read.id,
+                  !types.isEmpty, isLive(read) else { return nil }
+            receipt = Deletion(read: read, types: types)
+            return read.id.uuidString
+        }
+    }
+
+    private func isLive(_ read: Read) -> Bool {
+        guard let peer = read.peripheral else { return false }
+        return peer === YCProduct.shared.currentPeripheral && peer.state == .connected
+    }
+
+    func takeReceipt(_ token: String?) -> Deletion? {
+        lock.withLock {
+            guard let grant = receipt, grant.read.id.uuidString == token else { return nil }
+            receipt = nil
+            guard eligible == grant.read.id, isLive(grant.read) else { return nil }
+            deleting = grant.read.id
+            return grant
+        }
+    }
+
+    func dispatchDelete(_ grant: Deletion, action: (CBPeripheral) -> Void) -> Bool {
+        lock.withLock {
+            guard deleting == grant.read.id, eligible == grant.read.id, isLive(grant.read),
+                  let peer = grant.read.peripheral else { return false }
+            action(peer)
             return true
         }
     }
-    func finish(complete: Bool) {
+
+    func finishDelete(_ grant: Deletion) -> Bool {
         lock.withLock {
-            active -= 1
-            if !complete { blocked = true }
+            guard deleting == grant.read.id else { return false }
+            deleting = nil
+            let valid = eligible == grant.read.id && isLive(grant.read)
+            eligible = nil
+            return valid
         }
     }
-    func beginDelete() -> Bool {
-        lock.withLock {
-            guard active == 0 && !blocked && !deleting else { return false }
-            deleting = true
-            return true
-        }
-    }
-    func finishDelete() { lock.withLock { deleting = false } }
 }

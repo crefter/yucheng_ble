@@ -360,46 +360,59 @@ final class YuchengHostApiImpl : YuchengHostApi {
         return (start: start, end: end)
     }
     
-    func getSleepData(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<[(YuchengSleepData)], any Error>) -> Void) {
-        let sub = YuchengCore.shared.getSleepData(startTimestamp: startTimestamp, endTimestamp: endTimestamp, sleepConverter: self.sleepConverter, onSleepData: self.onSleepData)
-        YuchengCancelableStore.shared.subscribe(sub) { result in
-            switch (result) {
-            case .failure(let e):
-                DispatchQueue.main.async {
-                    completion(.failure(e))
-                }
-            case .finished:
-                break
-            }
-        } receiveValue: { result in
-            DispatchQueue.main.async {
-                completion(.success(result))
-            }
-        }
+    func getSleepData(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<[YuchengSleepData], Error>) -> Void) {
+        readSleepHistory(startTimestamp, endTimestamp, issueReceipt: false) { completion($0.map { $0.data }) }
     }
-    
-    
-    func getHealthSportData(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<YuchengHealthSportData, any Error>) -> Void) {
-        let sub = YuchengCore.shared.getHealthData(startTimestamp: startTimestamp, endTimestamp: endTimestamp, sportConverter: self.sportConverter, healthConverter: self.healthConverter, onHealth: self.onHealth)
-        YuchengCancelableStore.shared.subscribe(sub) { result in
-            switch (result) {
-            case .failure(let e):
-                DispatchQueue.main.async {
-                    completion(.failure(e))
-                }
-            case .finished:
-                break;
-            }
-        } receiveValue: { value in
-            DispatchQueue.main.async {
-                completion(.success(value))
-            }
-        }
 
+    func getSleepHistory(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<YuchengSleepHistory, Error>) -> Void) {
+        readSleepHistory(startTimestamp, endTimestamp, issueReceipt: true, completion: completion)
     }
-    
+
+    private func readSleepHistory(_ start: Int64?, _ end: Int64?, issueReceipt: Bool,
+                                  completion: @escaping (Result<YuchengSleepHistory, Error>) -> Void) {
+        let history = YuchengCore.shared.getSleepHistory(startTimestamp: start, endTimestamp: end, issueReceipt: issueReceipt,
+            sleepConverter: sleepConverter, onSleepData: onSleepData)
+        deliverHistory(history, completion: completion)
+    }
+
+    func getHealthSportData(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<YuchengHealthSportData, Error>) -> Void) {
+        readHealthSportHistory(startTimestamp, endTimestamp, issueReceipt: false) { completion($0.map { $0.data }) }
+    }
+
+    func getHealthSportHistory(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<YuchengHealthSportHistory, Error>) -> Void) {
+        readHealthSportHistory(startTimestamp, endTimestamp, issueReceipt: true, completion: completion)
+    }
+
+    private func readHealthSportHistory(_ start: Int64?, _ end: Int64?, issueReceipt: Bool,
+                                        completion: @escaping (Result<YuchengHealthSportHistory, Error>) -> Void) {
+        let history = YuchengCore.shared.getHealthSportHistory(startTimestamp: start, endTimestamp: end, issueReceipt: issueReceipt,
+            sportConverter: sportConverter, healthConverter: healthConverter, onHealth: onHealth)
+        deliverHistory(history, completion: completion)
+    }
+
+    private func deliverHistory<T>(_ publisher: AnyPublisher<T, Error>, completion: @escaping (Result<T, Error>) -> Void) {
+        YuchengCancelableStore.shared.subscribe(publisher) { result in
+            if case let .failure(error) = result { DispatchQueue.main.async { completion(.failure(error)) } }
+        } receiveValue: { value in
+            DispatchQueue.main.async { completion(.success(value)) }
+        }
+    }
+
     func getAllData(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<YuchengAllData, any Error>) -> Void) {
-        if !YuchengCore.shared.isConnected(){
+        let sleepRead = HistoryReadSafety.sleep.beginRead()
+        let healthRead = HistoryReadSafety.health.beginRead()
+        func finishReads() {
+            if let sleepRead { HistoryReadSafety.sleep.finishRead(sleepRead) }
+            if let healthRead { HistoryReadSafety.health.finishRead(healthRead) }
+        }
+        guard let sleepRead, let healthRead else {
+            finishReads()
+            completion(.failure(NSError(domain: "YuchengHistory", code: 3, userInfo: [NSLocalizedDescriptionKey: "History clear is in progress"])))
+            return
+        }
+        guard YuchengCore.shared.isConnected(), let device = sleepRead.peripheral,
+              device === healthRead.peripheral, device.state == .connected else {
+            finishReads()
             completion(.failure(NoConnectionException()))
             return
         }
@@ -408,6 +421,7 @@ final class YuchengHostApiImpl : YuchengHostApi {
         let start = startTimestamp ?? defaultDate.start
         let end = endTimestamp ?? defaultDate.end
         guard start < end else {
+            finishReads()
             onSleepData(YuchengSleepErrorEvent(error: "Start timestamp cant be larger than end timestamp!"))
             completion(.success(empty))
             return
@@ -424,13 +438,13 @@ final class YuchengHostApiImpl : YuchengHostApi {
         func finishIfReady() {
             guard healthCompleted, sleepCompleted, sportCompleted else { return }
             finished = true
+            finishReads()
             let healthSport = YuchengHealthSportData(healthData: healthDataList, sportData: sportDataList)
             let data = YuchengAllData(sleepData: sleepDataList, healthSportData: healthSport)
             completion(.success(data))
             self.onAllData(YuchengAllDataEvent(data: data))
         }
 
-        let device = YuchengCore.shared.currentDevice ?? YCProduct.shared.currentPeripheral
         let diagnosticSession = YuchengDiagnostics.shared.detailedSession()
 
         YuchengDiagnostics.shared.summary("history_requested", "category=sport source=get_all")
@@ -497,6 +511,7 @@ final class YuchengHostApiImpl : YuchengHostApi {
         DispatchQueue.main.asyncAfter(deadline: .now() + YuchengCore.TIME_TO_TIMEOUT) {
             guard !finished else { return }
             finished = true
+            finishReads()
             self.onAllData(YuchengAllDataEvent(data: empty))
             YuchengDiagnostics.shared.summary("history_timeout", "category=all")
             self.onAllData(YuchengAllTimeOutEvent(isTimeout: true))
@@ -553,52 +568,45 @@ final class YuchengHostApiImpl : YuchengHostApi {
         })
     }
     
-    func deleteSleepData(completion: @escaping (Result<Bool, any Error>) -> Void) {
-        guard HistoryReadSafety.sleep.beginDelete() else { completion(.success(false)); return }
-        var finished = false
-        func finish(_ value: Bool) {
-            guard !finished else { return }
-            finished = true
-            HistoryReadSafety.sleep.finishDelete()
-            completion(.success(value))
-        }
-        let selectedDevice = YuchengCore.shared.currentDevice ?? YCProduct.shared.currentPeripheral
-        YCProduct.deleteHealthData(selectedDevice, dataType: .sleep) { state, _ in
-            DispatchQueue.main.async { finish(state == .succeed) }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + YuchengCore.TIME_TO_TIMEOUT) { finish(false) }
+    func deleteSleepData(cleanupReceipt: String?, completion: @escaping (Result<Bool, Error>) -> Void) {
+        deleteHistory(HistoryReadSafety.sleep, cleanupReceipt, completion: completion)
     }
 
-    func deleteHealthSportData(completion: @escaping (Result<Bool, any Error>) -> Void) {
-        guard HistoryReadSafety.health.beginDelete() else { completion(.success(false)); return }
+    func deleteHealthSportData(cleanupReceipt: String?, completion: @escaping (Result<Bool, Error>) -> Void) {
+        deleteHistory(HistoryReadSafety.health, cleanupReceipt, completion: completion)
+    }
+
+    private func deleteHistory(_ safety: HistoryReadSafety, _ token: String?, completion: @escaping (Result<Bool, Error>) -> Void) {
+        guard let grant = safety.takeReceipt(token) else { completion(.success(false)); return }
+        var index = 0
         var finished = false
-        var health: Bool?
-        var sport: Bool?
-        func finish(_ value: Bool) {
+        func finish(_ success: Bool) {
             guard !finished else { return }
             finished = true
-            HistoryReadSafety.health.finishDelete()
-            completion(.success(value))
+            let valid = safety.finishDelete(grant)
+            completion(.success(success && valid))
         }
-        let selectedDevice = YuchengCore.shared.currentDevice ?? YCProduct.shared.currentPeripheral
-        YCProduct.deleteHealthData(selectedDevice, dataType: .step) { state, _ in
-            DispatchQueue.main.async {
-                guard !finished && sport == nil else { return }
-                sport = state == .succeed
-                if let health { finish(health && sport == true) }
+        func deleteNext() {
+            guard index < grant.types.count else { finish(true); return }
+            let current = index
+            let dispatched = safety.dispatchDelete(grant) { peer in
+                YCProduct.deleteHealthData(peer, dataType: grant.types[current]) { state, _ in
+                    DispatchQueue.main.async {
+                        guard !finished, index == current else { return }
+                        guard state == .succeed else { finish(false); return }
+                        index += 1
+                        deleteNext()
+                    }
+                }
             }
+            if !dispatched { finish(false) }
         }
-        YCProduct.deleteHealthData(selectedDevice, dataType: .combinedData) { state, _ in
-            DispatchQueue.main.async {
-                guard !finished && health == nil else { return }
-                health = state == .succeed
-                if let sport { finish(sport && health == true) }
-            }
-        }
+        deleteNext()
         DispatchQueue.main.asyncAfter(deadline: .now() + YuchengCore.TIME_TO_TIMEOUT) { finish(false) }
     }
 
     func deleteAllData(completion: @escaping (Result<Bool, any Error>) -> Void) {
+        HistoryReadSafety.invalidateAll()
         var isHealthCompleted = false
         var isSleepCompleted = false
         var isSportCompleted = false
@@ -645,6 +653,7 @@ final class YuchengHostApiImpl : YuchengHostApi {
     }
     
     func resetToFactory(completion: @escaping (Result<Bool, any Error>) -> Void) {
+        HistoryReadSafety.invalidateAll()
         var isResetCompleted = false
         do {
             let selectedDevice = YuchengCore.shared.currentDevice ?? YCProduct.shared.currentPeripheral

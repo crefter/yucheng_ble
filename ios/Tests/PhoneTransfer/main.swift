@@ -19,6 +19,7 @@ class Device {
  let deviceModel = "ring"
  init(_ mac: String, _ name: String = "Ring-AB") { macAddress = mac; self.name = name }
 }
+enum HistoryReadSafety { static func invalidateAll() {} }
 typealias CBPeripheral = Device
 typealias YCProductState = SDKState
 enum SDKState { case connected, failed, succeed }

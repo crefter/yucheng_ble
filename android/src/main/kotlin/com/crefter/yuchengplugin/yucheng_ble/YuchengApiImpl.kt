@@ -17,6 +17,7 @@ import com.yucheng.ycbtsdk.Constants
 import com.yucheng.ycbtsdk.YCBTClient
 import com.yucheng.ycbtsdk.upgrade.DfuCallBack
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -165,23 +166,30 @@ class YuchengApiImpl(
         startTimestamp: Long?,
         endTimestamp: Long?, callback: (Result<List<YuchengSleepData>>) -> Unit,
     ) {
-        GlobalScope.launch {
-            try {
-                val default = StartEndTimestamp.default()
-                Log.d(YUCHENG_API, "default start end = $default")
-                val start: Long = startTimestamp ?: default.start
-                val end: Long = endTimestamp ?: default.end
-                Log.d(YUCHENG_API, "result start = $start, end = $end")
-                val sleepData = YuchengCore.getSleepData(
-                    startTimestamp = start,
-                    endTimestamp = end,
-                    sleepDataConverter = sleepDataConverter,
-                    onSleepData = onSleepData
+        readSleep(startTimestamp, endTimestamp, issueReceipt = false) { result ->
+            callback(result.map { it.data })
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun getSleepHistory(
+        startTimestamp: Long?, endTimestamp: Long?, callback: (Result<YuchengSleepHistory>) -> Unit,
+    ) = readSleep(startTimestamp, endTimestamp, issueReceipt = true, callback)
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun readSleep(
+        start: Long?, end: Long?, issueReceipt: Boolean, callback: (Result<YuchengSleepHistory>) -> Unit,
+    ) {
+        GlobalScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = runCatching {
+                val range = StartEndTimestamp.default()
+                YuchengCore.getSleepHistory(
+                    startTimestamp = start ?: range.start, endTimestamp = end ?: range.end,
+                    sleepDataConverter = sleepDataConverter, issueReceipt = issueReceipt, onSleepData = onSleepData
                 )
-                callback(Result.success(sleepData))
-            } catch (e: Exception) {
-                callback(Result.failure(e))
             }
+            callback(result)
         }
     }
 
@@ -199,27 +207,31 @@ class YuchengApiImpl(
         startTimestamp: Long?,
         endTimestamp: Long?, callback: (Result<YuchengHealthSportData>) -> Unit,
     ) {
-        Log.d(YUCHENG_API, "Get health sport data")
-        GlobalScope.launch {
-            try {
-                val default = StartEndTimestamp.default()
-                Log.d(YUCHENG_API, "default start end = $default")
-                val start: Long = startTimestamp ?: default.start
-                val end: Long = endTimestamp ?: default.end
-                Log.d(YUCHENG_API, "result start = $start, end = $end")
-                val healthData = YuchengCore.getHealthSportData(
-                    startTimestamp = start,
-                    endTimestamp = end,
-                    sportDataConverter = sportDataConverter,
-                    healthDataConverter = healthDataConverter,
-                    onHealthData = onHealthData
+        readHealthSport(startTimestamp, endTimestamp, issueReceipt = false) { result ->
+            callback(result.map { it.data })
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun getHealthSportHistory(
+        startTimestamp: Long?, endTimestamp: Long?, callback: (Result<YuchengHealthSportHistory>) -> Unit,
+    ) = readHealthSport(startTimestamp, endTimestamp, issueReceipt = true, callback)
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun readHealthSport(
+        start: Long?, end: Long?, issueReceipt: Boolean, callback: (Result<YuchengHealthSportHistory>) -> Unit,
+    ) {
+        GlobalScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = runCatching {
+                val range = StartEndTimestamp.default()
+                YuchengCore.getHealthSportHistory(
+                    startTimestamp = start ?: range.start, endTimestamp = end ?: range.end,
+                    sportDataConverter = sportDataConverter, healthDataConverter = healthDataConverter,
+                    issueReceipt = issueReceipt, onHealthData = onHealthData
                 )
-                Log.d(YUCHENG_API, "Health sport data success")
-                callback(Result.success(healthData))
-            } catch (e: Exception) {
-                Log.d(YUCHENG_API, "Health sport data failure")
-                callback(Result.failure(e))
             }
+            callback(result)
         }
     }
 
@@ -236,7 +248,7 @@ class YuchengApiImpl(
             callback(Result.failure(NoConnectionException()))
         }
         val sleepHealthDataCompleter = CompletableDeferred<YuchengAllData>()
-        GlobalScope.launch {
+        GlobalScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val default = StartEndTimestamp.default()
                 val start: Long = startTimestamp ?: default.start
@@ -340,74 +352,37 @@ class YuchengApiImpl(
         }
     }
 
-    @OptIn(DelicateCoroutinesApi::class)
-    private suspend fun deleteData(healthType: Int): Boolean {
-        Log.d(YUCHENG_API, "Delete sleep data")
-        val completer = CompletableDeferred<Boolean>()
-
-        if (!YuchengCore.isConnected()) {
-            Log.d(YUCHENG_API, "Device not connected")
-            return false
+    private suspend fun deleteData(
+        healthType: Int, dispatch: (send: () -> Unit) -> Boolean = { send -> send(); true },
+    ): Boolean {
+        if (!YuchengCore.isConnected()) return false
+        val reply = CompletableDeferred<Boolean>()
+        val sent = dispatch {
+            YCBTClient.deleteHealthHistoryData(healthType) { code, _, _ -> reply.complete(code == 0) }
         }
+        return sent && reply.await()
+    }
 
-        try {
-            YCBTClient.deleteHealthHistoryData(healthType) { code, _, _ ->
-                if (!completer.isCompleted) {
-                    completer.complete(code == 0)
+    override fun deleteSleepData(cleanupReceipt: String?, callback: (Result<Boolean>) -> Unit) =
+        clearHistory(HistoryReadSafety.sleep, cleanupReceipt, callback)
+
+    override fun deleteHealthSportData(cleanupReceipt: String?, callback: (Result<Boolean>) -> Unit) =
+        clearHistory(HistoryReadSafety.health, cleanupReceipt, callback)
+
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun clearHistory(safety: HistoryReadSafety, id: String?, callback: (Result<Boolean>) -> Unit) {
+        GlobalScope.launch {
+            val result = runCatching {
+                val cleanup = safety.consume(id) ?: return@runCatching false
+                try {
+                    withTimeoutOrNull(1000 * TIME_TO_TIMEOUT) {
+                        cleanup.commands.all { type ->
+                            deleteData(type) { send -> safety.dispatch(cleanup, send) }
+                        }
+                    } ?: false
+                } finally {
+                    safety.finishDelete()
                 }
-            }
-        } catch (e: Exception) {
-            if (!completer.isCompleted) {
-                completer.completeExceptionally(e)
-            }
-            Log.e(YUCHENG_API, "Delete data error = $e")
-        }
-
-        try {
-            val result = completer.await()
-            return result
-        } catch (e: Exception) {
-            throw e
-        }
-    }
-
-    @OptIn(DelicateCoroutinesApi::class)
-    override fun deleteSleepData(callback: (Result<Boolean>) -> Unit) {
-        GlobalScope.launch {
-            val safety = HistoryReadSafety.sleep
-            if (!safety.beginDelete()) { callback(Result.success(false)); return@launch }
-            var cleared = false
-            val result = try {
-                cleared = withTimeoutOrNull(1000 * TIME_TO_TIMEOUT) {
-                    deleteData(Constants.DATATYPE.Health_DeleteSleep)
-                } ?: false
-                Result.success(cleared)
-            } catch (e: Exception) {
-                Result.failure(e)
-            } finally {
-                safety.finishDelete(cleared)
-            }
-            callback(result)
-        }
-    }
-
-    @OptIn(DelicateCoroutinesApi::class)
-    override fun deleteHealthSportData(callback: (Result<Boolean>) -> Unit) {
-        GlobalScope.launch {
-            val safety = HistoryReadSafety.health
-            if (!safety.beginDelete()) { callback(Result.success(false)); return@launch }
-            var cleared = false
-            val result = try {
-                cleared = withTimeoutOrNull(1000 * TIME_TO_TIMEOUT) {
-                    val health = deleteData(Constants.DATATYPE.Health_DeleteAll)
-                    val sport = deleteData(Constants.DATATYPE.Health_DeleteSport)
-                    health && sport
-                } ?: false
-                Result.success(cleared)
-            } catch (e: Exception) {
-                Result.failure(e)
-            } finally {
-                safety.finishDelete(cleared)
             }
             callback(result)
         }
