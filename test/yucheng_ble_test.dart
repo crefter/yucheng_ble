@@ -48,6 +48,12 @@ class MockYuchengBlePlatform
   }
 
   @override
+  Future<YuchengSleepHistory> getSleepHistory({
+    int? startTimestamp,
+    int? endTimestamp,
+  }) async => YuchengSleepHistory(data: []);
+
+  @override
   Future<bool> isDeviceConnected(YuchengDevice? device) {
     // TODO: implement isDeviceConnected
     throw UnimplementedError();
@@ -61,7 +67,8 @@ class MockYuchengBlePlatform
 
   @override
   Future<List<YuchengDevice>> startScanDevices(
-      double? scanTimeInSeconds) async {
+    double? scanTimeInSeconds,
+  ) async {
     // TODO: implement startScanDevices
     throw UnimplementedError();
   }
@@ -94,7 +101,7 @@ class MockYuchengBlePlatform
   }
 
   @override
-  Future<bool> deleteSleepData() {
+  Future<bool> deleteSleepData({String? cleanupReceipt}) {
     // TODO: implement deleteSleepData
     throw UnimplementedError();
   }
@@ -136,21 +143,33 @@ class MockYuchengBlePlatform
   }
 
   @override
-  Future<bool> deleteHealthSportData() {
+  Future<bool> deleteHealthSportData({String? cleanupReceipt}) {
     // TODO: implement deleteHealthSportData
     throw UnimplementedError();
   }
 
   @override
-  Future<YuchengHealthSportData> getHealthSportData(
-      {int? startTimestamp, int? endTimestamp}) {
+  Future<YuchengHealthSportData> getHealthSportData({
+    int? startTimestamp,
+    int? endTimestamp,
+  }) {
     // TODO: implement getHealthSportData
     throw UnimplementedError();
   }
 
   @override
-  Future<YuchengAllData> getSleepHealthData(
-      {int? startTimestamp, int? endTimestamp}) {
+  Future<YuchengHealthSportHistory> getHealthSportHistory({
+    int? startTimestamp,
+    int? endTimestamp,
+  }) async => YuchengHealthSportHistory(
+    data: YuchengHealthSportData(healthData: [], sportData: []),
+  );
+
+  @override
+  Future<YuchengAllData> getSleepHealthData({
+    int? startTimestamp,
+    int? endTimestamp,
+  }) {
     // TODO: implement getSleepHealthData
     throw UnimplementedError();
   }

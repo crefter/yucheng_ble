@@ -1493,6 +1493,98 @@ class YuchengToken {
 ;
 }
 
+class YuchengSleepHistory {
+  YuchengSleepHistory({
+    required this.data,
+    this.cleanupReceipt,
+  });
+
+  List<YuchengSleepData> data;
+
+  String? cleanupReceipt;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      data,
+      cleanupReceipt,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static YuchengSleepHistory decode(Object result) {
+    result as List<Object?>;
+    return YuchengSleepHistory(
+      data: (result[0]! as List<Object?>).cast<YuchengSleepData>(),
+      cleanupReceipt: result[1] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! YuchengSleepHistory || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(encode(), other.encode());
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => Object.hashAll(_toList())
+;
+}
+
+class YuchengHealthSportHistory {
+  YuchengHealthSportHistory({
+    required this.data,
+    this.cleanupReceipt,
+  });
+
+  YuchengHealthSportData data;
+
+  String? cleanupReceipt;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      data,
+      cleanupReceipt,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static YuchengHealthSportHistory decode(Object result) {
+    result as List<Object?>;
+    return YuchengHealthSportHistory(
+      data: result[0]! as YuchengHealthSportData,
+      cleanupReceipt: result[1] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! YuchengHealthSportHistory || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(encode(), other.encode());
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => Object.hashAll(_toList())
+;
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -1594,6 +1686,12 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is YuchengToken) {
       buffer.putUint8(159);
       writeValue(buffer, value.encode());
+    }    else if (value is YuchengSleepHistory) {
+      buffer.putUint8(160);
+      writeValue(buffer, value.encode());
+    }    else if (value is YuchengHealthSportHistory) {
+      buffer.putUint8(161);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -1666,6 +1764,10 @@ class _PigeonCodec extends StandardMessageCodec {
         return RealTimeBloodPressure.decode(readValue(buffer)!);
       case 159:
         return YuchengToken.decode(readValue(buffer)!);
+      case 160:
+        return YuchengSleepHistory.decode(readValue(buffer)!);
+      case 161:
+        return YuchengHealthSportHistory.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1812,6 +1914,25 @@ class YuchengHostApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<YuchengSleepData>();
   }
 
+  Future<YuchengSleepHistory> getSleepHistory({int? startTimestamp, int? endTimestamp}) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.yucheng_ble.YuchengHostApi.getSleepHistory$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[startTimestamp, endTimestamp]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as YuchengSleepHistory;
+  }
+
   /// Возвращает текущий подключенный девайс
   Future<YuchengDevice?> getCurrentConnectedDevice() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.yucheng_ble.YuchengHostApi.getCurrentConnectedDevice$pigeonVar_messageChannelSuffix';
@@ -1850,6 +1971,25 @@ class YuchengHostApi {
     )
     ;
     return pigeonVar_replyValue! as YuchengHealthSportData;
+  }
+
+  Future<YuchengHealthSportHistory> getHealthSportHistory({int? startTimestamp, int? endTimestamp}) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.yucheng_ble.YuchengHostApi.getHealthSportHistory$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[startTimestamp, endTimestamp]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as YuchengHealthSportHistory;
   }
 
   /// Возвращает данные о сне и здоровье
@@ -1893,14 +2033,14 @@ class YuchengHostApi {
   }
 
   /// Удаляет данные о сне
-  Future<bool> deleteSleepData() async {
+  Future<bool> deleteSleepData(String? cleanupReceipt) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.yucheng_ble.YuchengHostApi.deleteSleepData$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[cleanupReceipt]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1913,14 +2053,14 @@ class YuchengHostApi {
   }
 
   /// Удаляет данные о здоровье
-  Future<bool> deleteHealthSportData() async {
+  Future<bool> deleteHealthSportData(String? cleanupReceipt) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.yucheng_ble.YuchengHostApi.deleteHealthSportData$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[cleanupReceipt]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

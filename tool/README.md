@@ -7,8 +7,8 @@
 
 `python3 tool/test_android_history.py` извлекает реальные методы YuchengCore,
 YuchengApiImpl, YuchengBleService и методы HTTP-репозитория. JVM doubles заменяют Android,
-BLE, данные конвертеров и HTTP-транспорт. 52 сценария проверяют независимость категорий,
-null/error, timeout, cancellation, поздние callbacks и защиту SDK delete. Нужен JDK
+BLE, данные конвертеров и HTTP-транспорт. Проверяются независимость категорий,
+null/error, timeout, cancellation, поздние callbacks, смена GATT и одноразовая очистка. Нужен JDK
 (`JAVA_HOME`, по умолчанию Android Studio JBR) и уже скачанные в Gradle cache Kotlin
 2.4.10, coroutines 1.9.0, kotlin-reflect 1.9.24 и annotations 23.0.0. Скрипт ничего
 не скачивает, не меняет Gradle-конфиг, pub cache или исходный checkout.
@@ -27,10 +27,20 @@ backend; ошибка, null-пакет SDK и timeout не превращают�
 Android native upload не вызывает очистку ни для пустых, ни для непустых данных.
 У Sleepring 1 iOS native background/upload не реализован; отправка идёт через Dart.
 
-Автоматическая очистка после неполного чтения заблокирована до перезапуска процесса.
-Следующий полный read не снимает запрет: API не передаёт token пары read/ack,
-и поздний ack предыдущей попытки иначе мог бы стереть непрочитанную историю.
-Явные deleteAllData/factory reset сохраняют отдельный контракт.
+Полное непустое чтение через `getSleepHistory` или `getHealthSportHistory` возвращает
+`cleanupReceipt`. Новое чтение той же категории, включая фоновое, отзывает предыдущую
+квитанцию. После ошибки или неполного чтения достаточно нового полного чтения.
+Удаление принимает квитанцию однократно и очищает только непустые прочитанные категории.
+Явные `deleteAllData` и factory reset сохраняют отдельный контракт.
+
+На Android плагин перед каждой командой сверяет GATT, MAC и поколение соединения.
+В AAR 4.0.9 `YCBTClientImpl.sendDataType2Device` ставит команду в общую очередь.
+При новом `Connected` метод `bleStateResponse` вызывает `resetQueue`. При этом
+`BleHelper.sendDataToDeviceByMtu` уже мог передать запись в отдельный executor.
+Фактический GATT для записи выбирает `BleHelper.sendDataToDevice`. Команды очистки
+принимают только тип истории. SDK не даёт привязать исполнение к снимку данных или
+отозвать уже переданную запись при смене соединения. Измерение, добавленное кольцом
+после чтения, может попасть под очистку.
 
 Android SDK 4.0.9 проверен через `javap -c -p`:
 `YCBTClientImpl.packetHealthHandle` возвращает `(code=0, ratio=0f, null)` также при

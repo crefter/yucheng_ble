@@ -61,6 +61,7 @@ public class YuchengCore {
     }
     
     @objc func deviceStateChange(_ ntf: Notification) {
+        HistoryReadSafety.invalidateAll()
         guard let info = ntf.userInfo as? [String: Any],
               let state = info[YCProduct.connecteStateKey] as? YCProductState else {
             return
@@ -264,6 +265,7 @@ public class YuchengCore {
         }
         self.currentDevice = target
 
+        HistoryReadSafety.invalidateAll()
         YCProduct.connectDevice(target) { state, error in
             guard !completer.isCompleted else { return }
             if let error = error {
@@ -362,6 +364,7 @@ public class YuchengCore {
                     completer.complete(false)
                     return
                 }
+                HistoryReadSafety.invalidateAll()
                 YCProduct.connectDevice(target) { state, error in
                     guard !completer.isCompleted else { return }
                     if let error {
@@ -387,6 +390,7 @@ public class YuchengCore {
 
     func disconnect() -> AnyPublisher<Void, Error> {
         let completer = Completer<Void>()
+        HistoryReadSafety.invalidateAll()
         YCProduct.disconnectDevice(YuchengCore.shared.currentDevice ?? YCProduct.shared.currentPeripheral) { state, error in
             if let error = error {
                 completer.completeError(error)
@@ -419,10 +423,10 @@ public class YuchengCore {
         return (start: start, end: end)
     }
     
-    func getSleepData(startTimestamp: Int64?, endTimestamp: Int64?, sleepConverter: YuchengSleepDataConverter, onSleepData: SleepHandler? = nil) -> AnyPublisher<[YuchengSleepData], Error> {
-        let completer = Completer<[YuchengSleepData]>()
+    func getSleepHistory(startTimestamp: Int64?, endTimestamp: Int64?, issueReceipt: Bool, sleepConverter: YuchengSleepDataConverter, onSleepData: SleepHandler? = nil) -> AnyPublisher<YuchengSleepHistory, Error> {
+        let completer = Completer<YuchengSleepHistory>()
         let safety = HistoryReadSafety.sleep
-        guard safety.begin() else {
+        guard let read = safety.beginRead() else {
             completer.completeError(NSError(domain: "YuchengHistory", code: 3, userInfo: [NSLocalizedDescriptionKey: "History clear is in progress"]))
             return completer.future
         }
@@ -430,16 +434,18 @@ public class YuchengCore {
         func finish(_ result: Result<[YuchengSleepData], Error>, complete: Bool) {
             guard !finished else { return }
             finished = true
-            safety.finish(complete: complete)
             switch result {
             case .success(let data):
-                completer.complete(data)
+                let types: [YCDeleteHealthDataType] = issueReceipt && complete && !data.isEmpty ? [.sleep] : []
+                let token = safety.finishRead(read, types: types)
+                completer.complete(YuchengSleepHistory(data: data, cleanupReceipt: token))
                 data.forEach { onSleepData?(YuchengSleepDataEvent(sleepData: $0)) }
             case .failure(let error):
+                safety.finishRead(read)
                 completer.completeError(error)
             }
         }
-        if !isConnected() {
+        guard isConnected(), let device = read.peripheral, device.state == .connected else {
             finish(.failure(NoConnectionException()), complete: false)
             return completer.future
         }
@@ -452,7 +458,6 @@ public class YuchengCore {
             finish(.failure(NSError(domain: "YuchengHistory", code: 1, userInfo: [NSLocalizedDescriptionKey: message])), complete: false)
             return completer.future
         }
-        let device = currentDevice ?? YCProduct.shared.currentPeripheral
         let sleepDiagnosticSession = YuchengDiagnostics.shared.detailedSession()
         YuchengDiagnostics.shared.summary("history_requested", "category=sleep")
         YCProduct.queryHealthData(device, dataType: .sleep) { state, response in
@@ -491,10 +496,10 @@ public class YuchengCore {
         }).eraseToAnyPublisher()
     }
 
-    func getHealthData(startTimestamp: Int64?, endTimestamp: Int64?, sportConverter: YuchengSportDataConverter, healthConverter: YuchengHealthDataConverter, onHealth: HealthHandler? = nil) -> AnyPublisher<YuchengHealthSportData, Error> {
-        let completer = Completer<YuchengHealthSportData>()
+    func getHealthSportHistory(startTimestamp: Int64?, endTimestamp: Int64?, issueReceipt: Bool, sportConverter: YuchengSportDataConverter, healthConverter: YuchengHealthDataConverter, onHealth: HealthHandler? = nil) -> AnyPublisher<YuchengHealthSportHistory, Error> {
+        let completer = Completer<YuchengHealthSportHistory>()
         let safety = HistoryReadSafety.health
-        guard safety.begin() else {
+        guard let read = safety.beginRead() else {
             completer.completeError(NSError(domain: "YuchengHistory", code: 3, userInfo: [NSLocalizedDescriptionKey: "History clear is in progress"]))
             return completer.future
         }
@@ -509,18 +514,23 @@ public class YuchengCore {
             guard !finished else { return }
             finished = true
             let complete = healthDone && sportDone && errors.isEmpty && !cancelled
-            safety.finish(complete: complete && !filtered)
+            var types: [YCDeleteHealthDataType] = []
+            if issueReceipt && complete && !filtered {
+                if !sport.isEmpty { types.append(.step) }
+                if !health.isEmpty { types.append(.combinedData) }
+            }
+            let token = safety.finishRead(read, types: types)
             if cancelled {
                 completer.completeError(CancellationError())
             } else if complete || !health.isEmpty || !sport.isEmpty {
                 let data = YuchengHealthSportData(healthData: health, sportData: sport)
-                completer.complete(data)
+                completer.complete(YuchengHealthSportHistory(data: data, cleanupReceipt: token))
                 onHealth?(YuchengHealthDataEvent(healthData: data))
             } else {
                 completer.completeError(errors.first ?? TimeoutError())
             }
         }
-        if !isConnected() {
+        guard isConnected(), let device = read.peripheral, device.state == .connected else {
             errors.append(NoConnectionException())
             finish()
             return completer.future
@@ -535,7 +545,6 @@ public class YuchengCore {
             finish()
             return completer.future
         }
-        let device = currentDevice ?? YCProduct.shared.currentPeripheral
         let sportDiagnosticSession = YuchengDiagnostics.shared.detailedSession()
         YuchengDiagnostics.shared.summary("history_requested", "category=sport")
         YCProduct.queryHealthData(device, dataType: .step) { state, response in
@@ -699,6 +708,7 @@ public class YuchengCore {
         if (self.scannedDevicesToUpdate.isEmpty && YuchengCore.shared.currentDevice != nil) {
             let device = YuchengCore.shared.currentDevice!
             if device.macAddress.uppercased() == YuchengCore.shared.reconnectMacAddress.uppercased() {
+                HistoryReadSafety.invalidateAll()
                 YCProduct.connectDevice(device) { [weak self] state, _ in
                     if state == .connected {
                         self?.otaUpdate(device: device, path: self?.filePathToUpdate ?? "", onUpdate: onUpdate, completion: completion)
@@ -711,6 +721,7 @@ public class YuchengCore {
         } else {
             for device in scannedDevicesToUpdate {
                 if device.macAddress.uppercased() == YuchengCore.shared.reconnectMacAddress.uppercased() {
+                    HistoryReadSafety.invalidateAll()
                     YCProduct.connectDevice(device) { [weak self] state, _ in
                         if state == .connected {
                             self?.otaUpdate(device: device, path: self?.filePathToUpdate ?? "", onUpdate: onUpdate, completion: completion)

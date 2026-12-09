@@ -33,8 +33,14 @@ body = repository[repository.index('        @RequiresApi', repository.index('pri
 hook = (source / 'YuchengBackgroundSleep.kt').read_text().split('\n', 1)[1]
 repository = repository[repository.index('    @RequiresApi(Build.VERSION_CODES.O)\n    suspend fun saveSleep('):]
 api = (source / 'YuchengApiImpl.kt').read_text()
-deletes = api[api.index('    @OptIn(DelicateCoroutinesApi::class)\n    private suspend fun deleteData('):api.index('    @OptIn(DelicateCoroutinesApi::class)\n    override fun deleteAllData(')]
-deletes = deletes.replace('override fun ', 'fun ').replace('1000 * TIME_TO_TIMEOUT', '60L')
+reads = api[api.index('    override fun getSleepData('):api.index('    override fun getCurrentConnectedDevice(')]
+reads += api[api.index('    override fun getHealthSportData('):api.index('    @RequiresApi', api.index('            callback(result)', api.index('    private fun readHealthSport(')))]
+deletes = api[api.index('    private suspend fun deleteData('):api.index('    @OptIn(DelicateCoroutinesApi::class)\n    override fun deleteAllData(')]
+deletes = deletes.replace('1000 * TIME_TO_TIMEOUT', '60L')
+generated_api = (source / 'YuchengBleApi.g.kt').read_text()
+signatures = [line for line in generated_api.splitlines() if line.startswith('  fun ') and
+              line.split('(')[0].strip()[4:] in {'getSleepData', 'getSleepHistory', 'getHealthSportData',
+                                                'getHealthSportHistory', 'deleteSleepData', 'deleteHealthSportData'}]
 with tempfile.TemporaryDirectory(prefix='yucheng-android-history-') as temp:
     temp = Path(temp)
     safety = source / 'HistoryReadSafety.kt'
@@ -46,12 +52,22 @@ object YuchengCore {
  var storage: Storage?=Storage(); var tokenStorage: TokenStorage?=TokenStorage()
  fun connectedAddress()="ring"
  fun isConnectedTo(address:String)=address=="ring"
+ private var historyGeneration=0L
  var connected=true; fun isConnected()=connected
  suspend fun reconnect(unused: Any?, timeout: Int) {}
 ''' + methods + '''
 }
-class HistoryHost { val YUCHENG_API="test"; val TIME_TO_TIMEOUT=1L
-''' + deletes + '''
+interface TestHistoryApi {
+''' + '\n'.join(signatures) + '''
+}
+class HistoryHost : TestHistoryApi {
+ val TIME_TO_TIMEOUT=1L
+ val sportDataConverter=YuchengSportDataConverter()
+ val healthDataConverter=YuchengHealthDataConverter()
+ val sleepDataConverter=YuchengSleepDataConverter()
+ val onSleepData: (YuchengSleepEvent) -> Unit = {}
+ val onHealthData: (YuchengHealthEvent) -> Unit = {}
+''' + reads + deletes + '''
 }
 class YuchengBleService {
  val YUCH_TAG="test"; var gson: Any?=Any(); var tokenIsNullCount=0
@@ -65,9 +81,4 @@ class YuchengBleService {
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', cp,
                     str(temp / 'Production.kt'), str(temp / 'Main.kt'), '-d', str(temp / 'test.jar')], check=True)
     run = [str(java), '-cp', str(temp / 'test.jar') + ':' + cp, 'MainKt']
-    cases = ['background_clip_then_live_clear', 'background_error_then_live_clear',
-             'complete_background_never_grants_clear', 'background_clip_with_old_ack_keeps_block',
-             'background_clip_after_consumed_ack_then_live_clear', 'disconnect_before_clear_sends_no_command']
-    results = [subprocess.run(run + [case], timeout=30).returncode for case in cases]
-    results.append(subprocess.run(run, timeout=30).returncode)
-    if any(results): raise SystemExit(1)
+    subprocess.run(run, check=True, timeout=60)

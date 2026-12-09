@@ -25,9 +25,19 @@ class MethodChannelYuchengBle extends YuchengBlePlatform {
   Future<List<YuchengSleepData>> getSleepData({
     int? startTimestamp,
     int? endTimestamp,
-  }) =>
-      _api.getSleepData(
-          startTimestamp: startTimestamp, endTimestamp: endTimestamp);
+  }) => _api.getSleepData(
+    startTimestamp: startTimestamp,
+    endTimestamp: endTimestamp,
+  );
+
+  @override
+  Future<YuchengSleepHistory> getSleepHistory({
+    int? startTimestamp,
+    int? endTimestamp,
+  }) => _api.getSleepHistory(
+    startTimestamp: startTimestamp,
+    endTimestamp: endTimestamp,
+  );
 
   @override
   Future<YuchengDevice?> getCurrentConnectedDevice() =>
@@ -59,27 +69,40 @@ class MethodChannelYuchengBle extends YuchengBlePlatform {
   Future<YuchengAllData> getSleepHealthData({
     int? startTimestamp,
     int? endTimestamp,
-  }) =>
-      _api.getAllData(
-          startTimestamp: startTimestamp, endTimestamp: endTimestamp);
+  }) => _api.getAllData(
+    startTimestamp: startTimestamp,
+    endTimestamp: endTimestamp,
+  );
 
   @override
   Future<YuchengHealthSportData> getHealthSportData({
     int? startTimestamp,
     int? endTimestamp,
-  }) =>
-      _api.getHealthSportData(
-          startTimestamp: startTimestamp, endTimestamp: endTimestamp);
+  }) => _api.getHealthSportData(
+    startTimestamp: startTimestamp,
+    endTimestamp: endTimestamp,
+  );
+
+  @override
+  Future<YuchengHealthSportHistory> getHealthSportHistory({
+    int? startTimestamp,
+    int? endTimestamp,
+  }) => _api.getHealthSportHistory(
+    startTimestamp: startTimestamp,
+    endTimestamp: endTimestamp,
+  );
 
   @override
   Future<YuchengDeviceSettings?> getDeviceSettings() =>
       _api.getDeviceSettings();
 
   @override
-  Future<bool> deleteSleepData() => _api.deleteSleepData();
+  Future<bool> deleteSleepData({String? cleanupReceipt}) =>
+      _api.deleteSleepData(cleanupReceipt);
 
   @override
-  Future<bool> deleteHealthSportData() => _api.deleteHealthSportData();
+  Future<bool> deleteHealthSportData({String? cleanupReceipt}) =>
+      _api.deleteHealthSportData(cleanupReceipt);
 
   @override
   Future<bool> deleteAllData() => _api.deleteAllData();

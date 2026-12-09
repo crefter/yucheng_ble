@@ -9,6 +9,8 @@ data class YuchengSleepData(val startTimeStamp:Long=10,val endTimeStamp:Long=20)
 data class YuchengSportData(val startTimeStamp:Long=10,val endTimeStamp:Long=20,val steps:Long=1,val calories:Long=1,val distance:Long=1) { val startDate get()=java.time.LocalDate.now() }
 data class YuchengHealthData(val startTimestamp:Long=10)
 data class YuchengHealthSportData(val healthData:List<YuchengHealthData>,val sportData:List<YuchengSportData>)
+data class YuchengSleepHistory(val data: List<YuchengSleepData>, val cleanupReceipt: String?)
+data class YuchengHealthSportHistory(val data: YuchengHealthSportData, val cleanupReceipt: String?)
 interface YuchengSleepEvent
 interface YuchengHealthEvent
 class YuchengSleepDataEvent(val sleepData:YuchengSleepData):YuchengSleepEvent
@@ -18,9 +20,17 @@ class YuchengHealthTimeOutEvent(val isTimeout:Boolean):YuchengHealthEvent
 class YuchengSleepDataConverter(val gson:Any?=null) { fun convert(value:Any?):YuchengSleepData { check(value != "bad"); return YuchengSleepData() } }
 class YuchengSportDataConverter(val gson:Any?=null) { fun convert(value:Any?):YuchengSportData { check(value != "bad"); return YuchengSportData() } }
 class YuchengHealthDataConverter(val gson:Any?=null) { fun convert(value:Any?):YuchengHealthData { check(value != "bad"); return YuchengHealthData() } }
-object Constants { object DATATYPE { const val Health_HistorySleep=1; const val Health_HistorySport=2; const val Health_HistoryAll=3; const val Health_DeleteSleep=4; const val Health_DeleteSport=5; const val Health_DeleteAll=6 } }
+object Constants { object BLEState { const val Connected = 6 }; object DATATYPE { const val Health_HistorySleep=1; const val Health_HistorySport=2; const val Health_HistoryAll=3; const val Health_DeleteSleep=4; const val Health_DeleteSport=5; const val Health_DeleteAll=6 } }
+class TestGatt(val device: TestDevice)
+class TestDevice(val address: String)
 object YCBTClient {
- private val gatt = Any(); fun getGatt() = gatt
+ var transport = TestGatt(TestDevice("ring"))
+ fun getGatt(): TestGatt? = transport
+ var onDelete: (Int) -> Unit = {}
+ var beforeReadReply: ((Int, () -> Unit) -> Unit)? = null
+ var beforeDeleteReply: ((() -> Unit) -> Unit)? = null
+ var deleteCode = 0
+ var deleteTimeout = false
  val scope=CoroutineScope(Dispatchers.Default+SupervisorJob())
  val modes=mutableMapOf<Int,String>(); val reads=mutableListOf<Int>(); val deletes=mutableListOf<Int>()
  fun healthHistoryData(type:Int, callback:(Int,Float,HashMap<String,Any>?) -> Unit) {
@@ -31,10 +41,10 @@ object YCBTClient {
    scope.launch {
      delay(if(mode=="late") 150L else 3L)
      val data=if(mode=="null") null else hashMapOf<String,Any>("data" to if(mode=="empty") emptyList<String>() else listOf(if(mode=="bad") "bad" else "sample"))
-     try { callback(if(mode=="error") 7 else 0,0f,data); if(mode=="duplicate") callback(0,0f,data) } catch (e:Exception) { /* Old code lets converter exceptions escape SDK thread. */ }
+     try { val send = { callback(if(mode=="error") 7 else 0,0f,data); if(mode=="duplicate") callback(0,0f,data) }; beforeReadReply?.invoke(type,send) ?: send() } catch (e:Exception) { /* Old code lets converter exceptions escape SDK thread. */ }
    }
  }
- fun deleteHealthHistoryData(type:Int, callback:(Int,Float,HashMap<String,Any>?) -> Unit) { deletes.add(type); callback(0,0f,null) }
+ fun deleteHealthHistoryData(type:Int, callback:(Int,Float,HashMap<String,Any>?) -> Unit) { deletes.add(type); onDelete(type); if (!deleteTimeout) { val send = { callback(deleteCode,0f,null) }; beforeDeleteReply?.invoke(send) ?: send() } }
 }
 class Storage { fun readFlavor()="test" }
 class TokenStorage { data class Token(val access:String="fixture"); fun getToken(flavor:Any)=Token() }
@@ -42,7 +52,7 @@ object YuchengFlavor { fun fromString(value:String)="test" }
 object YuchengInternetChecker { var online=true; suspend fun hasInternet(client:Any)=online }
 object ApiClient { fun forHistoryRead(storage:Any, config:Any, flavor:Any, bearer:String)=Any(); fun getClientForCheckInternet()=Any(); fun getClient(apiConfig:Any,tokenStorage:Any,flavor:Any)=Any() }
 class YuchengApiConfig { val sleepBaseUrl="http://test.invalid"; val healthBaseUrl="http://test.invalid"; companion object { fun fromFlavor(value:Any)=YuchengApiConfig() } }
-data class StartEndTimestamp(val start:Long=0,val end:Long=100) { companion object { var serviceRange=StartEndTimestamp(); fun service()=serviceRange } }
+data class StartEndTimestamp(val start:Long=0,val end:Long=100) { companion object { var serviceRange=StartEndTimestamp(); fun service()=serviceRange; fun default()=StartEndTimestamp() } }
 class YuchengRepository(client:Any,config:Any) {
  companion object { fun sleepBody(data:List<YuchengSleepData>, id:String) = ProductionRepository.sleepBody(data,id); val sent=mutableListOf<String>(); var sleepError:Exception?=null; var healthError:Exception?=null; var httpClient:OkHttpClient?=null }
  suspend fun saveSleep(data:List<YuchengSleepData>, id:String) { sent.add("sleep"); sleepError?.let {throw it}; httpClient?.let { ProductionRepository(it,YuchengApiConfig()).saveSleep(data,id) } }
@@ -66,91 +76,132 @@ class Response(val code:Int,val body:String):AutoCloseable { val isSuccessful ge
 var passed=0; var failed=0
 suspend fun test(name:String, body:suspend () -> Unit) {
  YuchengBackgroundSleep.begin=null; YuchengInternetChecker.online=true
+ YCBTClient.deletes.clear(); YCBTClient.onDelete={}; YCBTClient.beforeReadReply=null; YCBTClient.beforeDeleteReply=null; YCBTClient.deleteTimeout=false; YCBTClient.deleteCode=0
+ YCBTClient.transport=TestGatt(TestDevice("ring")); YuchengCore.connected=true; StartEndTimestamp.serviceRange=StartEndTimestamp()
  YCBTClient.modes.clear(); YCBTClient.reads.clear(); YuchengRepository.sent.clear(); YuchengRepository.sleepError=null; YuchengRepository.healthError=null; YuchengRepository.httpClient=null
  try { body(); println("PASS $name"); passed++ } catch(e:Throwable) { println("FAIL $name: $e"); failed++ }
 }
 suspend fun sleepRead(events:(YuchengSleepEvent)->Unit={}) = YuchengCore.getSleepData(false,0,100,YuchengSleepDataConverter(),onSleepData=events)
 suspend fun healthRead(events:(YuchengHealthEvent)->Unit={}) = YuchengCore.getHealthSportData(false,0,100,YuchengSportDataConverter(),YuchengHealthDataConverter(),onHealthData=events)
-suspend fun deleteSleep():Boolean {
+suspend fun deleteSleep(receipt: String? = null):Boolean {
  val reply=CompletableDeferred<Boolean>(); val count=AtomicInteger()
- HistoryHost().deleteSleepData { count.incrementAndGet(); reply.complete(it.getOrThrow()) }
+ HistoryHost().deleteSleepData(receipt) { count.incrementAndGet(); reply.complete(it.getOrThrow()) }
  val result=withTimeout(200) {reply.await()}; delay(80); check(count.get()==1); return result
 }
-suspend fun deleteHealth():Boolean {
+suspend fun deleteHealth(receipt: String? = null):Boolean {
  val reply=CompletableDeferred<Boolean>(); val count=AtomicInteger()
- HistoryHost().deleteHealthSportData { count.incrementAndGet(); reply.complete(it.getOrThrow()) }
+ HistoryHost().deleteHealthSportData(receipt) { count.incrementAndGet(); reply.complete(it.getOrThrow()) }
  val result=withTimeout(200) {reply.await()}; delay(80); check(count.get()==1); return result
 }
-fun main(args:Array<String>) = runBlocking {
- if (args.isNotEmpty()) {
-   test(args.single()) {
-     when (args.single()) {
-       "background_clip_then_live_clear", "background_error_then_live_clear" -> {
-         if (args.single()=="background_clip_then_live_clear") StartEndTimestamp.serviceRange=StartEndTimestamp(15,100)
-         else for (type in 1..3) YCBTClient.modes[type]="error"
-         YuchengBleService().readData()
-         check(!deleteSleep() && !deleteHealth() && YCBTClient.deletes.isEmpty())
-         YCBTClient.modes.clear()
-         check(sleepRead().size==1 && healthRead().healthData.size==1)
-         check(deleteSleep() && deleteHealth() && YCBTClient.deletes==listOf(4,6,5))
-       }
-       "complete_background_never_grants_clear" -> {
-         YuchengBleService().readData()
-         check(!deleteSleep() && !deleteHealth() && YCBTClient.deletes.isEmpty())
-       }
-       "background_clip_with_old_ack_keeps_block" -> {
-         sleepRead(); healthRead()
-         StartEndTimestamp.serviceRange=StartEndTimestamp(15,100)
-         YuchengBleService().readData()
-         sleepRead(); healthRead()
-         check(!deleteSleep() && !deleteHealth() && YCBTClient.deletes.isEmpty())
-       }
-       "background_clip_after_consumed_ack_then_live_clear" -> {
-         sleepRead(); healthRead(); check(deleteSleep() && deleteHealth())
-         YCBTClient.deletes.clear()
-         StartEndTimestamp.serviceRange=StartEndTimestamp(15,100)
-         YuchengBleService().readData()
-         sleepRead(); healthRead()
-         check(deleteSleep() && deleteHealth() && YCBTClient.deletes==listOf(4,6,5))
-       }
-       "disconnect_before_clear_sends_no_command" -> {
-         sleepRead(); healthRead(); YuchengCore.connected=false
-         check(!deleteSleep() && !deleteHealth() && YCBTClient.deletes.isEmpty())
-       }
-       else -> error("Unknown cleanup case")
-     }
-   }
-   check(failed==0)
-   return@runBlocking
- }
+private suspend fun <T> hostRead(start: Long, call: (Long, Long, (Result<T>) -> Unit) -> Unit): T {
+  val reply=CompletableDeferred<Result<T>>()
+  call(start, 100) { reply.complete(it) }
+  return withTimeout(1000) { reply.await().getOrThrow() }
+}
 
- for (backgroundFirst in listOf(true,false)) {
-   test("overlapping_partial_background_blocks_clear_background_first_$backgroundFirst") {
-     val gate=HistoryReadSafety()
-     check(gate.begin(readOnlyBackground=backgroundFirst))
-     check(gate.begin(readOnlyBackground=!backgroundFirst))
-     gate.finish(complete=backgroundFirst)
-     check(!gate.beginDelete())
-     gate.finish(complete=!backgroundFirst)
-     check(gate.begin()); gate.finish(true)
-     check(!gate.beginDelete())
+suspend fun sleepHistory(start: Long = 0) = hostRead(start, HistoryHost()::getSleepHistory)
+suspend fun healthHistory(start: Long = 0) = hostRead(start, HistoryHost()::getHealthSportHistory)
+
+fun main() = runBlocking {
+ test("only_latest_receipt_clears_its_category_once") {
+   val old = checkNotNull(sleepHistory().cleanupReceipt)
+   val latest = checkNotNull(sleepHistory().cleanupReceipt)
+   val health = checkNotNull(healthHistory().cleanupReceipt)
+   check(old != latest)
+   check(!deleteSleep(old) && !deleteSleep(health) && !deleteSleep() && !deleteHealth(latest))
+   check(YCBTClient.deletes.isEmpty())
+   check(deleteSleep(latest) && !deleteSleep(latest) && deleteHealth(health) && !deleteHealth(health))
+   check(YCBTClient.deletes == listOf(4,6,5))
+ }
+ for (background in listOf("complete", "clipped", "error")) {
+   test("background_${background}_revokes_old_receipt_then_new_full_read_can_clear") {
+     val sleep = checkNotNull(sleepHistory().cleanupReceipt)
+     val health = checkNotNull(healthHistory().cleanupReceipt)
+     if (background == "clipped") StartEndTimestamp.serviceRange=StartEndTimestamp(15,100)
+     if (background == "error") for (type in 1..3) YCBTClient.modes[type]="error"
+     YuchengBleService().readData()
+     check(!deleteSleep(sleep) && !deleteHealth(health) && YCBTClient.deletes.isEmpty())
+     YCBTClient.modes.clear()
+     check(deleteSleep(sleepHistory().cleanupReceipt) && deleteHealth(healthHistory().cleanupReceipt))
    }
  }
- test("ambiguous_ack_never_rearms_after_incomplete_background") {
-   val gate=HistoryReadSafety()
-   repeat(2) { check(gate.begin()); gate.finish(true) }
-   check(gate.beginDelete()); gate.finishDelete(true)
-   check(!gate.beginDelete())
-   check(gate.begin(readOnlyBackground=true)); gate.finish(false)
-   check(gate.begin()); gate.finish(true)
-   check(!gate.beginDelete())
+ test("legacy_reads_revoke_receipts") {
+   val sleep = checkNotNull(sleepHistory().cleanupReceipt)
+   val health = checkNotNull(healthHistory().cleanupReceipt)
+   hostRead(0, HistoryHost()::getSleepData); hostRead(0, HistoryHost()::getHealthSportData)
+   check(!deleteSleep(sleep) && !deleteHealth(health) && YCBTClient.deletes.isEmpty())
  }
- test("failed_delete_retains_protection_against_late_ack") {
-   val gate=HistoryReadSafety(); check(gate.begin()); gate.finish(true)
-   check(gate.beginDelete()); gate.finishDelete(false)
-   check(gate.begin(readOnlyBackground=true)); gate.finish(false)
-   check(gate.begin()); gate.finish(true)
-   check(!gate.beginDelete())
+ test("empty_filtered_and_partial_reads_cannot_clear") {
+   val sleep = checkNotNull(sleepHistory().cleanupReceipt)
+   val health = checkNotNull(healthHistory().cleanupReceipt)
+   check(sleepHistory(15).cleanupReceipt == null && healthHistory(15).cleanupReceipt == null)
+   for (type in 1..3) YCBTClient.modes[type]="empty"
+   check(sleepHistory().cleanupReceipt == null && healthHistory().cleanupReceipt == null)
+   YCBTClient.modes[2]="success"; YCBTClient.modes[3]="error"
+   val partial = healthHistory()
+   check(partial.data.sportData.isNotEmpty() && partial.cleanupReceipt == null)
+   check(!deleteSleep(sleep) && !deleteHealth(health) && YCBTClient.deletes.isEmpty())
+ }
+ for (change in listOf("disconnect","other_ring","new_gatt","same_gatt_reconnect")) {
+   test("receipt_rejected_after_$change") {
+     val receipt = checkNotNull(sleepHistory().cleanupReceipt)
+     when(change) {
+       "disconnect" -> YuchengCore.connected=false
+       "other_ring" -> YCBTClient.transport=TestGatt(TestDevice("other"))
+       "new_gatt" -> YCBTClient.transport=TestGatt(TestDevice("ring"))
+       "same_gatt_reconnect" -> YuchengCore.historyConnectionStateChanged(3)
+     }
+     check(!deleteSleep(receipt) && YCBTClient.deletes.isEmpty())
+   }
+ }
+ test("reconnect_between_health_and_sport_stops_second_command") {
+   val receipt=checkNotNull(healthHistory().cleanupReceipt)
+   YCBTClient.onDelete={ if (it==6) YuchengCore.historyConnectionStateChanged(3) }
+   check(!deleteHealth(receipt) && !deleteHealth(receipt) && YCBTClient.deletes==listOf(6))
+ }
+ for (failure in listOf("error","timeout")) {
+   test("delete_${failure}_consumes_receipt") {
+     val receipt=checkNotNull(sleepHistory().cleanupReceipt)
+     if (failure=="timeout") YCBTClient.deleteTimeout=true else YCBTClient.deleteCode=1
+     check(!deleteSleep(receipt) && !deleteSleep(receipt) && YCBTClient.deletes==listOf(4))
+     YCBTClient.deleteTimeout=false; YCBTClient.deleteCode=0
+     check(deleteSleep(sleepHistory().cleanupReceipt))
+   }
+ }
+ for ((emptyType, commands) in listOf(2 to listOf(6), 3 to listOf(5))) {
+   test("complete_health_read_skips_empty_category_$emptyType") {
+     YCBTClient.modes[emptyType]="empty"
+     check(deleteHealth(checkNotNull(healthHistory().cleanupReceipt)))
+     check(YCBTClient.deletes==commands)
+   }
+ }
+ test("overlapping_reads_both_lose_receipt_then_later_read_recovers") {
+   val saved = CompletableDeferred<() -> Unit>()
+   YCBTClient.beforeReadReply={ _, reply -> saved.complete(reply) }
+   val first = async { sleepHistory() }
+   val release = withTimeout(1000) { saved.await() }
+   YCBTClient.beforeReadReply = null
+   val second = sleepHistory()
+   release()
+   check(second.cleanupReceipt == null && first.await().cleanupReceipt == null)
+   check(deleteSleep(sleepHistory().cleanupReceipt))
+ }
+ test("connection_change_while_reading_returns_no_receipt") {
+   YCBTClient.beforeReadReply={ _, reply -> YuchengCore.historyConnectionStateChanged(3); reply() }
+   check(sleepHistory().cleanupReceipt == null)
+ }
+ test("replay_and_read_during_delete_stop_second_command") {
+   val receipt = checkNotNull(healthHistory().cleanupReceipt)
+   val saved = CompletableDeferred<() -> Unit>()
+   YCBTClient.beforeDeleteReply = { saved.complete(it) }
+   val first = async { deleteHealth(receipt) }
+   val release = withTimeout(1000) { saved.await() }
+   val replay = async { deleteHealth(receipt) }
+   check(runCatching { healthHistory() }.isFailure)
+   YCBTClient.beforeDeleteReply = null
+   release()
+   check(!first.await() && !replay.await() && YCBTClient.deletes == listOf(6))
+   check(deleteHealth(healthHistory().cleanupReceipt))
  }
  test("host_stages_offline_sleep_before_health") {
    var staged = 0
@@ -177,7 +228,7 @@ fun main(args:Array<String>) = runBlocking {
    check(YCBTClient.deletes.size==deletesBefore)
  }
  test("complete_read_ack_deletes_history") {
-   sleepRead(); healthRead(); check(deleteSleep()); check(deleteHealth()); check(YCBTClient.deletes.toSet()==setOf(4,5,6)); YCBTClient.deletes.clear()
+   val sleep=sleepHistory(); val health=healthHistory(); check(deleteSleep(sleep.cleanupReceipt)); check(deleteHealth(health.cleanupReceipt)); check(YCBTClient.deletes.toSet()==setOf(4,5,6)); YCBTClient.deletes.clear()
  }
  test("active_read_rejects_automatic_delete") {
    YCBTClient.modes[1]="late"; val pending=async { runCatching {sleepRead()} }; delay(5)

@@ -53,6 +53,7 @@ object YuchengCore {
     var storage: YuchengBleStorage? = null
     var serviceOn: Boolean = false
     var connectState = MutableStateFlow(3)
+    private var historyGeneration = 0L
     private val reconnectLock = Any()
     private var reconnectGeneration = 0L
     private var reconnectScanGeneration: Long? = null
@@ -87,6 +88,7 @@ object YuchengCore {
             }
         }
         YCBTClient.registerBleStateChange {
+            historyConnectionStateChanged(it)
             YuchengDiagnostics.summary("ble_state", "sdk_state=$it")
             connectState.value = it
         }
@@ -529,6 +531,7 @@ object YuchengCore {
     fun disconnect() {
         Log.d(YUCHENG_API, "Start disconnect")
         try {
+            historyConnectionStateChanged(Constants.BLEState.Disconnecting)
             YCBTClient.disconnectBle()
             selectedDevice = null
             Log.d(YUCHENG_API, "Disconnect successful!")
@@ -585,27 +588,37 @@ object YuchengCore {
         startTimestamp: Long,
         endTimestamp: Long,
         sleepDataConverter: YuchengSleepDataConverter,
-        readOnlyBackground: Boolean = false,
-        onSleepData: (sleepData: YuchengSleepEvent) -> Unit = {}
-    ): List<YuchengSleepData> {
-        val safety = HistoryReadSafety.sleep
-        check(safety.begin(readOnlyBackground)) { "History clear is in progress" }
-        var complete = false
-        try {
+        onSleepData: (sleepData: YuchengSleepEvent) -> Unit = {},
+    ): List<YuchengSleepData> = getSleepHistory(
+        skipHandler, startTimestamp, endTimestamp, sleepDataConverter, issueReceipt = false, onSleepData
+    ).data
+
+    suspend fun getSleepHistory(
+        skipHandler: Boolean = false,
+        startTimestamp: Long,
+        endTimestamp: Long,
+        sleepDataConverter: YuchengSleepDataConverter,
+        issueReceipt: Boolean = true,
+        onSleepData: (YuchengSleepEvent) -> Unit = {},
+    ): YuchengSleepHistory {
+        val (data, receipt) = HistoryReadSafety.sleep.read(issueReceipt) {
             if (!isConnected()) throw NoConnectionException()
             require(startTimestamp < endTimestamp) { "Start timestamp must precede end timestamp" }
-            val all = readHistory(YuchengHistoryDiagnostics.SLEEP, sleepDataConverter::convert)
+            val all = try {
+                readHistory(YuchengHistoryDiagnostics.SLEEP, sleepDataConverter::convert)
+            } catch (e: TimeoutException) {
+                if (!skipHandler) onSleepData(YuchengSleepTimeOutEvent(isTimeout = true))
+                throw e
+            }
             val data = all.filter { it.startTimeStamp >= startTimestamp && it.endTimeStamp <= endTimestamp }
             YuchengDiagnostics.summary("history_filtered", "category=sleep returned=${data.size}")
-            complete = data.size == all.size
             if (!skipHandler) data.forEach { onSleepData(YuchengSleepDataEvent(it)) }
-            return data
-        } catch (e: TimeoutException) {
-            if (!skipHandler) onSleepData(YuchengSleepTimeOutEvent(isTimeout = true))
-            throw e
-        } finally {
-            safety.finish(complete)
+            val commands = if (data.isNotEmpty() && data.size == all.size) {
+                listOf(Constants.DATATYPE.Health_DeleteSleep)
+            } else emptyList()
+            data to commands
         }
+        return YuchengSleepHistory(data, receipt)
     }
 
     suspend fun getHealthSportData(
@@ -614,13 +627,22 @@ object YuchengCore {
         endTimestamp: Long,
         sportDataConverter: YuchengSportDataConverter,
         healthDataConverter: YuchengHealthDataConverter,
-        readOnlyBackground: Boolean = false,
         onHealthData: (healthData: YuchengHealthEvent) -> Unit = {},
-    ): YuchengHealthSportData = withContext(Dispatchers.IO) {
-        val safety = HistoryReadSafety.health
-        check(safety.begin(readOnlyBackground)) { "History clear is in progress" }
-        var complete = false
-        try {
+    ): YuchengHealthSportData = getHealthSportHistory(
+        skipHandler, startTimestamp, endTimestamp, sportDataConverter, healthDataConverter,
+        issueReceipt = false, onHealthData
+    ).data
+
+    suspend fun getHealthSportHistory(
+        skipHandler: Boolean = false,
+        startTimestamp: Long,
+        endTimestamp: Long,
+        sportDataConverter: YuchengSportDataConverter,
+        healthDataConverter: YuchengHealthDataConverter,
+        issueReceipt: Boolean = true,
+        onHealthData: (YuchengHealthEvent) -> Unit = {},
+    ): YuchengHealthSportHistory {
+        val (data, receipt) = HistoryReadSafety.health.read(issueReceipt) {
             if (!isConnected()) throw NoConnectionException()
             require(startTimestamp < endTimestamp) { "Start timestamp must precede end timestamp" }
             val errors = mutableListOf<Exception>()
@@ -653,17 +675,38 @@ object YuchengCore {
                 errors.add(e)
                 emptyList()
             }
-            complete = errors.isEmpty() && !filtered
             if (!skipHandler && errors.any { it is TimeoutException }) {
                 onHealthData(YuchengHealthTimeOutEvent(isTimeout = true))
             }
             if (errors.isNotEmpty() && sport.isEmpty() && health.isEmpty()) throw errors.first()
             val data = YuchengHealthSportData(health, sport)
             if (!skipHandler) onHealthData(YuchengHealthDataEvent(data))
-            data
-        } finally {
-            safety.finish(complete)
+            val commands = buildList {
+                if (errors.isEmpty() && !filtered) {
+                    if (health.isNotEmpty()) add(Constants.DATATYPE.Health_DeleteAll)
+                    if (sport.isNotEmpty()) add(Constants.DATATYPE.Health_DeleteSport)
+                }
+            }
+            data to commands
         }
+        return YuchengHealthSportHistory(data, receipt)
+    }
+
+    @Synchronized internal fun historyConnectionStateChanged(state: Int) {
+        if (state <= Constants.BLEState.Connected) historyGeneration++
+    }
+
+    @Synchronized internal fun historyConnection(): HistoryConnection? {
+        val transport = YCBTClient.getGatt() ?: return null
+        if (!isConnected() || transport !== YCBTClient.getGatt()) return null
+        return HistoryConnection(transport, transport.device.address, historyGeneration)
+    }
+
+    @Synchronized internal fun dispatchHistoryCommand(connection: HistoryConnection, send: () -> Unit): Boolean {
+        if (!connection.matches(historyConnection())) return false
+        // The vendor queues this command without a GATT handle or a history cutoff.
+        send()
+        return true
     }
 
     fun isConnected(): Boolean {

@@ -1086,6 +1086,64 @@ struct YuchengToken: Hashable {
   }
 }
 
+/// Generated class from Pigeon that represents data sent in messages.
+struct YuchengSleepHistory: Hashable {
+  var data: [YuchengSleepData]
+  var cleanupReceipt: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> YuchengSleepHistory? {
+    let data = pigeonVar_list[0] as! [YuchengSleepData]
+    let cleanupReceipt: String? = nilOrValue(pigeonVar_list[1])
+
+    return YuchengSleepHistory(
+      data: data,
+      cleanupReceipt: cleanupReceipt
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      data,
+      cleanupReceipt,
+    ]
+  }
+  static func == (lhs: YuchengSleepHistory, rhs: YuchengSleepHistory) -> Bool {
+    return deepEqualsYuchengBleApi(lhs.toList(), rhs.toList())  }
+  func hash(into hasher: inout Hasher) {
+    deepHashYuchengBleApi(value: toList(), hasher: &hasher)
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct YuchengHealthSportHistory: Hashable {
+  var data: YuchengHealthSportData
+  var cleanupReceipt: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> YuchengHealthSportHistory? {
+    let data = pigeonVar_list[0] as! YuchengHealthSportData
+    let cleanupReceipt: String? = nilOrValue(pigeonVar_list[1])
+
+    return YuchengHealthSportHistory(
+      data: data,
+      cleanupReceipt: cleanupReceipt
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      data,
+      cleanupReceipt,
+    ]
+  }
+  static func == (lhs: YuchengHealthSportHistory, rhs: YuchengHealthSportHistory) -> Bool {
+    return deepEqualsYuchengBleApi(lhs.toList(), rhs.toList())  }
+  func hash(into hasher: inout Hasher) {
+    deepHashYuchengBleApi(value: toList(), hasher: &hasher)
+  }
+}
+
 private class YuchengBleApiPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -1159,6 +1217,10 @@ private class YuchengBleApiPigeonCodecReader: FlutterStandardReader {
       return RealTimeBloodPressure.fromList(self.readValue() as! [Any?])
     case 159:
       return YuchengToken.fromList(self.readValue() as! [Any?])
+    case 160:
+      return YuchengSleepHistory.fromList(self.readValue() as! [Any?])
+    case 161:
+      return YuchengHealthSportHistory.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -1260,6 +1322,12 @@ private class YuchengBleApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? YuchengToken {
       super.writeByte(159)
       super.writeValue(value.toList())
+    } else if let value = value as? YuchengSleepHistory {
+      super.writeByte(160)
+      super.writeValue(value.toList())
+    } else if let value = value as? YuchengHealthSportHistory {
+      super.writeByte(161)
+      super.writeValue(value.toList())
     } else {
       super.writeValue(value)
     }
@@ -1303,18 +1371,20 @@ protocol YuchengHostApi {
   /// Запрос на получение данных о сне
   /// Можно также прослушивать стрим sleepData
   func getSleepData(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<[YuchengSleepData], Error>) -> Void)
+  func getSleepHistory(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<YuchengSleepHistory, Error>) -> Void)
   /// Возвращает текущий подключенный девайс
   func getCurrentConnectedDevice(completion: @escaping (Result<YuchengDevice?, Error>) -> Void)
   /// Возвращает данные о здоровье
   func getHealthSportData(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<YuchengHealthSportData, Error>) -> Void)
+  func getHealthSportHistory(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<YuchengHealthSportHistory, Error>) -> Void)
   /// Возвращает данные о сне и здоровье
   func getAllData(startTimestamp: Int64?, endTimestamp: Int64?, completion: @escaping (Result<YuchengAllData, Error>) -> Void)
   /// Возвращает настроики девайса
   func getDeviceSettings(completion: @escaping (Result<YuchengDeviceSettings?, Error>) -> Void)
   /// Удаляет данные о сне
-  func deleteSleepData(completion: @escaping (Result<Bool, Error>) -> Void)
+  func deleteSleepData(cleanupReceipt: String?, completion: @escaping (Result<Bool, Error>) -> Void)
   /// Удаляет данные о здоровье
-  func deleteHealthSportData(completion: @escaping (Result<Bool, Error>) -> Void)
+  func deleteHealthSportData(cleanupReceipt: String?, completion: @escaping (Result<Bool, Error>) -> Void)
   /// Удаляет данные о сне и здоровье
   func deleteAllData(completion: @escaping (Result<Bool, Error>) -> Void)
   /// Сброс устройства до заводских настроек
@@ -1464,6 +1534,24 @@ class YuchengHostApiSetup {
     } else {
       getSleepDataChannel.setMessageHandler(nil)
     }
+    let getSleepHistoryChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.yucheng_ble.YuchengHostApi.getSleepHistory\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getSleepHistoryChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let startTimestampArg: Int64? = nilOrValue(args[0])
+        let endTimestampArg: Int64? = nilOrValue(args[1])
+        api.getSleepHistory(startTimestamp: startTimestampArg, endTimestamp: endTimestampArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      getSleepHistoryChannel.setMessageHandler(nil)
+    }
     /// Возвращает текущий подключенный девайс
     let getCurrentConnectedDeviceChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.yucheng_ble.YuchengHostApi.getCurrentConnectedDevice\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
@@ -1498,6 +1586,24 @@ class YuchengHostApiSetup {
       }
     } else {
       getHealthSportDataChannel.setMessageHandler(nil)
+    }
+    let getHealthSportHistoryChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.yucheng_ble.YuchengHostApi.getHealthSportHistory\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getHealthSportHistoryChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let startTimestampArg: Int64? = nilOrValue(args[0])
+        let endTimestampArg: Int64? = nilOrValue(args[1])
+        api.getHealthSportHistory(startTimestamp: startTimestampArg, endTimestamp: endTimestampArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      getHealthSportHistoryChannel.setMessageHandler(nil)
     }
     /// Возвращает данные о сне и здоровье
     let getAllDataChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.yucheng_ble.YuchengHostApi.getAllData\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
@@ -1537,8 +1643,10 @@ class YuchengHostApiSetup {
     /// Удаляет данные о сне
     let deleteSleepDataChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.yucheng_ble.YuchengHostApi.deleteSleepData\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      deleteSleepDataChannel.setMessageHandler { _, reply in
-        api.deleteSleepData { result in
+      deleteSleepDataChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let cleanupReceiptArg: String? = nilOrValue(args[0])
+        api.deleteSleepData(cleanupReceipt: cleanupReceiptArg) { result in
           switch result {
           case .success(let res):
             reply(wrapResult(res))
@@ -1553,8 +1661,10 @@ class YuchengHostApiSetup {
     /// Удаляет данные о здоровье
     let deleteHealthSportDataChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.yucheng_ble.YuchengHostApi.deleteHealthSportData\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      deleteHealthSportDataChannel.setMessageHandler { _, reply in
-        api.deleteHealthSportData { result in
+      deleteHealthSportDataChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let cleanupReceiptArg: String? = nilOrValue(args[0])
+        api.deleteHealthSportData(cleanupReceipt: cleanupReceiptArg) { result in
           switch result {
           case .success(let res):
             reply(wrapResult(res))
