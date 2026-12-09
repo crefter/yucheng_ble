@@ -347,7 +347,7 @@ class YuchengApiImpl(
 
         if (!YuchengCore.isConnected()) {
             Log.d(YUCHENG_API, "Device not connected")
-            completer.complete(false)
+            return false
         }
 
         try {
@@ -376,14 +376,16 @@ class YuchengApiImpl(
         GlobalScope.launch {
             val safety = HistoryReadSafety.sleep
             if (!safety.beginDelete()) { callback(Result.success(false)); return@launch }
+            var cleared = false
             val result = try {
-                Result.success(withTimeoutOrNull(1000 * TIME_TO_TIMEOUT) {
+                cleared = withTimeoutOrNull(1000 * TIME_TO_TIMEOUT) {
                     deleteData(Constants.DATATYPE.Health_DeleteSleep)
-                } ?: false)
+                } ?: false
+                Result.success(cleared)
             } catch (e: Exception) {
                 Result.failure(e)
             } finally {
-                safety.finishDelete()
+                safety.finishDelete(cleared)
             }
             callback(result)
         }
@@ -394,16 +396,18 @@ class YuchengApiImpl(
         GlobalScope.launch {
             val safety = HistoryReadSafety.health
             if (!safety.beginDelete()) { callback(Result.success(false)); return@launch }
+            var cleared = false
             val result = try {
-                Result.success(withTimeoutOrNull(1000 * TIME_TO_TIMEOUT) {
+                cleared = withTimeoutOrNull(1000 * TIME_TO_TIMEOUT) {
                     val health = deleteData(Constants.DATATYPE.Health_DeleteAll)
                     val sport = deleteData(Constants.DATATYPE.Health_DeleteSport)
                     health && sport
-                } ?: false)
+                } ?: false
+                Result.success(cleared)
             } catch (e: Exception) {
                 Result.failure(e)
             } finally {
-                safety.finishDelete()
+                safety.finishDelete(cleared)
             }
             callback(result)
         }

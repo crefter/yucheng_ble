@@ -111,7 +111,7 @@ class YuchengBleService : Service() {
         val sleepData = if (host != null && sink == null) null else try {
             YuchengCore.getSleepData(
                 true, startTimestamp = startEnd.start, startEnd.end,
-                YuchengSleepDataConverter(gson!!)
+                YuchengSleepDataConverter(gson!!), readOnlyBackground = true
             )
         } catch (e: CancellationException) {
             throw e
@@ -133,7 +133,7 @@ class YuchengBleService : Service() {
         val healthData = try {
             YuchengCore.getHealthSportData(
                 true, startEnd.start, startEnd.end,
-                YuchengSportDataConverter(gson!!), YuchengHealthDataConverter(gson!!)
+                YuchengSportDataConverter(gson!!), YuchengHealthDataConverter(gson!!), readOnlyBackground = true
             )
         } catch (e: CancellationException) {
             throw e
