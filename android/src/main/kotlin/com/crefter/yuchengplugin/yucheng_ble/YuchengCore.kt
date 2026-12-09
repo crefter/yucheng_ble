@@ -585,10 +585,11 @@ object YuchengCore {
         startTimestamp: Long,
         endTimestamp: Long,
         sleepDataConverter: YuchengSleepDataConverter,
+        readOnlyBackground: Boolean = false,
         onSleepData: (sleepData: YuchengSleepEvent) -> Unit = {}
     ): List<YuchengSleepData> {
         val safety = HistoryReadSafety.sleep
-        check(safety.begin()) { "History clear is in progress" }
+        check(safety.begin(readOnlyBackground)) { "History clear is in progress" }
         var complete = false
         try {
             if (!isConnected()) throw NoConnectionException()
@@ -613,10 +614,11 @@ object YuchengCore {
         endTimestamp: Long,
         sportDataConverter: YuchengSportDataConverter,
         healthDataConverter: YuchengHealthDataConverter,
+        readOnlyBackground: Boolean = false,
         onHealthData: (healthData: YuchengHealthEvent) -> Unit = {},
     ): YuchengHealthSportData = withContext(Dispatchers.IO) {
         val safety = HistoryReadSafety.health
-        check(safety.begin()) { "History clear is in progress" }
+        check(safety.begin(readOnlyBackground)) { "History clear is in progress" }
         var complete = false
         try {
             if (!isConnected()) throw NoConnectionException()

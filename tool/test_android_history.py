@@ -46,7 +46,7 @@ object YuchengCore {
  var storage: Storage?=Storage(); var tokenStorage: TokenStorage?=TokenStorage()
  fun connectedAddress()="ring"
  fun isConnectedTo(address:String)=address=="ring"
- fun isConnected()=true
+ var connected=true; fun isConnected()=connected
  suspend fun reconnect(unused: Any?, timeout: Int) {}
 ''' + methods + '''
 }
@@ -64,4 +64,10 @@ class YuchengBleService {
     subprocess.run([str(java), '-cp', ':'.join(map(str, compiler)), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', cp,
                     str(temp / 'Production.kt'), str(temp / 'Main.kt'), '-d', str(temp / 'test.jar')], check=True)
-    subprocess.run([str(java), '-cp', str(temp / 'test.jar') + ':' + cp, 'MainKt'], check=True, timeout=30)
+    run = [str(java), '-cp', str(temp / 'test.jar') + ':' + cp, 'MainKt']
+    cases = ['background_clip_then_live_clear', 'background_error_then_live_clear',
+             'complete_background_never_grants_clear', 'background_clip_with_old_ack_keeps_block',
+             'background_clip_after_consumed_ack_then_live_clear', 'disconnect_before_clear_sends_no_command']
+    results = [subprocess.run(run + [case], timeout=30).returncode for case in cases]
+    results.append(subprocess.run(run, timeout=30).returncode)
+    if any(results): raise SystemExit(1)

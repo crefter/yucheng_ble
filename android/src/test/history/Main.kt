@@ -42,7 +42,7 @@ object YuchengFlavor { fun fromString(value:String)="test" }
 object YuchengInternetChecker { var online=true; suspend fun hasInternet(client:Any)=online }
 object ApiClient { fun forHistoryRead(storage:Any, config:Any, flavor:Any, bearer:String)=Any(); fun getClientForCheckInternet()=Any(); fun getClient(apiConfig:Any,tokenStorage:Any,flavor:Any)=Any() }
 class YuchengApiConfig { val sleepBaseUrl="http://test.invalid"; val healthBaseUrl="http://test.invalid"; companion object { fun fromFlavor(value:Any)=YuchengApiConfig() } }
-data class StartEndTimestamp(val start:Long=0,val end:Long=100) { companion object { fun service()=StartEndTimestamp() } }
+data class StartEndTimestamp(val start:Long=0,val end:Long=100) { companion object { var serviceRange=StartEndTimestamp(); fun service()=serviceRange } }
 class YuchengRepository(client:Any,config:Any) {
  companion object { fun sleepBody(data:List<YuchengSleepData>, id:String) = ProductionRepository.sleepBody(data,id); val sent=mutableListOf<String>(); var sleepError:Exception?=null; var healthError:Exception?=null; var httpClient:OkHttpClient?=null }
  suspend fun saveSleep(data:List<YuchengSleepData>, id:String) { sent.add("sleep"); sleepError?.let {throw it}; httpClient?.let { ProductionRepository(it,YuchengApiConfig()).saveSleep(data,id) } }
@@ -69,8 +69,8 @@ suspend fun test(name:String, body:suspend () -> Unit) {
  YCBTClient.modes.clear(); YCBTClient.reads.clear(); YuchengRepository.sent.clear(); YuchengRepository.sleepError=null; YuchengRepository.healthError=null; YuchengRepository.httpClient=null
  try { body(); println("PASS $name"); passed++ } catch(e:Throwable) { println("FAIL $name: $e"); failed++ }
 }
-suspend fun sleepRead(events:(YuchengSleepEvent)->Unit={}) = YuchengCore.getSleepData(false,0,100,YuchengSleepDataConverter(),events)
-suspend fun healthRead(events:(YuchengHealthEvent)->Unit={}) = YuchengCore.getHealthSportData(false,0,100,YuchengSportDataConverter(),YuchengHealthDataConverter(),events)
+suspend fun sleepRead(events:(YuchengSleepEvent)->Unit={}) = YuchengCore.getSleepData(false,0,100,YuchengSleepDataConverter(),onSleepData=events)
+suspend fun healthRead(events:(YuchengHealthEvent)->Unit={}) = YuchengCore.getHealthSportData(false,0,100,YuchengSportDataConverter(),YuchengHealthDataConverter(),onHealthData=events)
 suspend fun deleteSleep():Boolean {
  val reply=CompletableDeferred<Boolean>(); val count=AtomicInteger()
  HistoryHost().deleteSleepData { count.incrementAndGet(); reply.complete(it.getOrThrow()) }
@@ -81,7 +81,77 @@ suspend fun deleteHealth():Boolean {
  HistoryHost().deleteHealthSportData { count.incrementAndGet(); reply.complete(it.getOrThrow()) }
  val result=withTimeout(200) {reply.await()}; delay(80); check(count.get()==1); return result
 }
-fun main() = runBlocking {
+fun main(args:Array<String>) = runBlocking {
+ if (args.isNotEmpty()) {
+   test(args.single()) {
+     when (args.single()) {
+       "background_clip_then_live_clear", "background_error_then_live_clear" -> {
+         if (args.single()=="background_clip_then_live_clear") StartEndTimestamp.serviceRange=StartEndTimestamp(15,100)
+         else for (type in 1..3) YCBTClient.modes[type]="error"
+         YuchengBleService().readData()
+         check(!deleteSleep() && !deleteHealth() && YCBTClient.deletes.isEmpty())
+         YCBTClient.modes.clear()
+         check(sleepRead().size==1 && healthRead().healthData.size==1)
+         check(deleteSleep() && deleteHealth() && YCBTClient.deletes==listOf(4,6,5))
+       }
+       "complete_background_never_grants_clear" -> {
+         YuchengBleService().readData()
+         check(!deleteSleep() && !deleteHealth() && YCBTClient.deletes.isEmpty())
+       }
+       "background_clip_with_old_ack_keeps_block" -> {
+         sleepRead(); healthRead()
+         StartEndTimestamp.serviceRange=StartEndTimestamp(15,100)
+         YuchengBleService().readData()
+         sleepRead(); healthRead()
+         check(!deleteSleep() && !deleteHealth() && YCBTClient.deletes.isEmpty())
+       }
+       "background_clip_after_consumed_ack_then_live_clear" -> {
+         sleepRead(); healthRead(); check(deleteSleep() && deleteHealth())
+         YCBTClient.deletes.clear()
+         StartEndTimestamp.serviceRange=StartEndTimestamp(15,100)
+         YuchengBleService().readData()
+         sleepRead(); healthRead()
+         check(deleteSleep() && deleteHealth() && YCBTClient.deletes==listOf(4,6,5))
+       }
+       "disconnect_before_clear_sends_no_command" -> {
+         sleepRead(); healthRead(); YuchengCore.connected=false
+         check(!deleteSleep() && !deleteHealth() && YCBTClient.deletes.isEmpty())
+       }
+       else -> error("Unknown cleanup case")
+     }
+   }
+   check(failed==0)
+   return@runBlocking
+ }
+
+ for (backgroundFirst in listOf(true,false)) {
+   test("overlapping_partial_background_blocks_clear_background_first_$backgroundFirst") {
+     val gate=HistoryReadSafety()
+     check(gate.begin(readOnlyBackground=backgroundFirst))
+     check(gate.begin(readOnlyBackground=!backgroundFirst))
+     gate.finish(complete=backgroundFirst)
+     check(!gate.beginDelete())
+     gate.finish(complete=!backgroundFirst)
+     check(gate.begin()); gate.finish(true)
+     check(!gate.beginDelete())
+   }
+ }
+ test("ambiguous_ack_never_rearms_after_incomplete_background") {
+   val gate=HistoryReadSafety()
+   repeat(2) { check(gate.begin()); gate.finish(true) }
+   check(gate.beginDelete()); gate.finishDelete(true)
+   check(!gate.beginDelete())
+   check(gate.begin(readOnlyBackground=true)); gate.finish(false)
+   check(gate.begin()); gate.finish(true)
+   check(!gate.beginDelete())
+ }
+ test("failed_delete_retains_protection_against_late_ack") {
+   val gate=HistoryReadSafety(); check(gate.begin()); gate.finish(true)
+   check(gate.beginDelete()); gate.finishDelete(false)
+   check(gate.begin(readOnlyBackground=true)); gate.finish(false)
+   check(gate.begin()); gate.finish(true)
+   check(!gate.beginDelete())
+ }
  test("host_stages_offline_sleep_before_health") {
    var staged = 0
    YuchengInternetChecker.online = false
